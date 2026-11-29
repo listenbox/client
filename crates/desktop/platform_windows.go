@@ -29,6 +29,11 @@ func startUpdater(requestShutdown func(), _ func()) (nativeUpdater, error) {
 	if updatePublicKey == "" {
 		return nil, nil
 	}
+	// The Microsoft Store replaces its own installs; WinSparkle's Setup would
+	// add a second copy beside it.
+	if store, err := s.StorePackage(); store != "" || err != nil {
+		return nil, err
+	}
 	key, err := base64.StdEncoding.DecodeString(updatePublicKey)
 	if err != nil || len(key) != 32 {
 		return nil, errors.New("invalid WinSparkle public key")
