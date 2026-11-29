@@ -35,8 +35,10 @@ async function identity(tag) {
   return { version, windowsVersion: `${version}.0`, commit, tag: `v${version}` };
 }
 
-function assetName(release, platform) {
-  return `Listenbox-${release.version}-${platform}${platform.startsWith('windows') ? '-setup.exe' : '.dmg'}`;
+// Names carry no version, so releases/latest/download/<name> always serves the
+// newest installer and the website never has to learn a version.
+function assetName(platform) {
+  return `Listenbox-${platform}${platform.startsWith('windows') ? '-setup.exe' : '.dmg'}`;
 }
 
 function rawKey(value, length) {
@@ -78,7 +80,7 @@ function appcast(manifest) {
 async function prepare(platform, artifact, directory) {
   if (!platforms.includes(platform)) throw new Error('Unsupported update platform.');
   const release = await identity(process.env.GITHUB_REF_TYPE === 'tag' ? process.env.GITHUB_REF_NAME : undefined);
-  if (path.basename(artifact) !== assetName(release, platform)) throw new Error('Unexpected payload name.');
+  if (path.basename(artifact) !== assetName(platform)) throw new Error('Unexpected payload name.');
   const seedName = platform.startsWith('macos') ? 'MACOS_UPDATE_SEED_BASE64' : 'WINDOWS_UPDATE_SEED_BASE64';
   const privateKey = createPrivateKey({ key: Buffer.concat([
     Buffer.from('302e020100300506032b657004220420', 'hex'), rawKey(process.env[seedName], 32),
@@ -107,7 +109,7 @@ async function verifyArtifacts(directory, release) {
     const manifest = JSON.parse(await readFile(path.join(directory, manifestName), 'utf8'));
     if (manifest.version !== release.version || manifest.commit !== release.commit
         || manifest.tag !== release.tag || manifest.platform !== platform
-        || manifest.asset !== assetName(release, platform)) throw new Error('Release identity mismatch.');
+        || manifest.asset !== assetName(platform)) throw new Error('Release identity mismatch.');
     const bytes = await readFile(path.join(directory, manifest.asset));
     if (!bytes.length || bytes.length !== manifest.length
         || createHash('sha256').update(bytes).digest('hex') !== manifest.sha256

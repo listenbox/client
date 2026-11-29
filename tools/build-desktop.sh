@@ -39,7 +39,7 @@ runtime_environment=()
 if [[ "$platform" == darwin/arm64 ]]; then
   bundle=crates/desktop/dist/mygo/darwin-arm64/Listenbox.app
   executable="$bundle/Contents/MacOS/Listenbox"
-  image="crates/desktop/dist/macos/Listenbox-$version-macos-arm64.dmg"
+  image="crates/desktop/dist/macos/Listenbox-macos-arm64.dmg"
   mkdir -p crates/desktop/dist/macos
   cp "crates/desktop/dist/mygo/darwin-arm64/listenbox-$version-arm64.dmg" "$image"
   lipo "$executable" -verify_arch arm64

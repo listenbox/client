@@ -13,7 +13,6 @@ jobs:
   identity:
     runs-on: ubuntu-24.04
     outputs:
-      version: ${{ steps.identity.outputs.version }}
       current: ${{ steps.identity.outputs.current }}
     steps:
       - uses: actions/checkout@v7
@@ -176,17 +175,16 @@ jobs:
           WINDOWS_UPDATE_PUBLIC_KEY: ${{ vars.WINDOWS_UPDATE_PUBLIC_KEY }}
           MACOS_UPDATE_SEED_BASE64: ${{ matrix.id == 'macos-arm64' && secrets.MACOS_UPDATE_SEED_BASE64 || '' }}
           WINDOWS_UPDATE_SEED_BASE64: ${{ runner.os == 'Windows' && secrets.WINDOWS_UPDATE_SEED_BASE64 || '' }}
-          RELEASE_VERSION: ${{ needs.identity.outputs.version }}
           RELEASE_PLATFORM: ${{ matrix.id }}
           RELEASE_DIRECTORY: ${{ matrix.artifact-directory }}
           RELEASE_SUFFIX: ${{ matrix.installer-suffix }}
         run: |
-          payload="crates/desktop/dist/$RELEASE_DIRECTORY/Listenbox-$RELEASE_VERSION-$RELEASE_PLATFORM$RELEASE_SUFFIX"
+          payload="crates/desktop/dist/$RELEASE_DIRECTORY/Listenbox-$RELEASE_PLATFORM$RELEASE_SUFFIX"
           mise exec -- node tools/release.mjs prepare "$RELEASE_PLATFORM" "$payload" ".cache/release-$RELEASE_PLATFORM"
       - uses: actions/upload-artifact@v7
         with:
           name: native-${{ matrix.id }}
-          path: crates/desktop/dist/${{ matrix.artifact-directory }}/Listenbox-${{ needs.identity.outputs.version }}-${{ matrix.id }}${{ matrix.installer-suffix }}
+          path: crates/desktop/dist/${{ matrix.artifact-directory }}/Listenbox-${{ matrix.id }}${{ matrix.installer-suffix }}
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
         if: startsWith(github.ref, 'refs/tags/v')
