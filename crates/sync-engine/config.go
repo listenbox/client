@@ -67,7 +67,12 @@ func LoadConfig(explicit string) (Config, error) {
 		if err != nil {
 			return Config{}, err
 		}
-		directory = defaultProfileDirectory(home)
+		if directory, err = storeProfileDirectory(); err != nil {
+			return Config{}, err
+		}
+		if directory == "" {
+			directory = defaultProfileDirectory(home)
+		}
 	}
 	return LoadConfigIn(explicit, directory)
 }

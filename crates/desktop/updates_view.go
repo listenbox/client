@@ -18,6 +18,10 @@ func (w *Workspace) updateSettings(c *ui.Context) {
 	}
 	typeTitle.set(c, ui.Text(c, "Updates"))
 	ui.Textf(c, "%s %s", applicationName, s.BuildVersion()).TextColor(c.Theme().TextMuted)
+	if store, err := s.StorePackage(); store != "" && err == nil {
+		ui.Text(c, "Updates come from the Microsoft Store.").TextColor(c.Theme().TextMuted)
+		return
+	}
 	available := w.updater != nil
 	if !available {
 		ui.Text(c, "Updates are unavailable in this development build.").TextColor(c.Theme().TextMuted)

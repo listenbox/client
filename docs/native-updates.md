@@ -107,8 +107,17 @@ stapling. Missing updater or Apple signing credentials fail closed.
 Windows update authenticity uses the embedded Ed25519 public key and final
 installer signature in the appcast. It does not require a Microsoft account or
 an Authenticode certificate. Current Windows executables/installers are unsigned
-for publisher identity and may show SmartScreen warnings. The SignPath
-application proceeds independently; its approval does not block these releases.
+for publisher identity and may show SmartScreen warnings.
+
+The Microsoft Store build is the same executable in an MSIX package, built by
+`tools/package-msix.ps1` and signed by Microsoft after certification. With package
+identity the app starts no updater, because the Store updates its installs, and
+keeps its profile in the package's `LocalState`. It never opens the Setup build's
+profile: MSIX redirects new AppData files while editing existing ones in place,
+which would split SQLite from its journal. Uninstalling the Store app deletes its
+profile. `MSIX_IDENTITY_NAME`, `MSIX_PUBLISHER` and `MSIX_PUBLISHER_NAME` come from
+the name reserved in Partner Center; without them CI validates the package and
+uploads nothing for submission.
 
 The publisher stages the complete set in a draft, verifies uploaded bytes,
 publishes with `latest=false`, verifies anonymous tag-specific HTTPS downloads,
