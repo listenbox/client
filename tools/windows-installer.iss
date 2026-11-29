@@ -57,7 +57,9 @@ function GetTickCount64: Int64;
 
 function IsUpgrade: Boolean;
 begin
-  Result := WizardSilent;
+  // The update feed passes /UPGRADE; other silent installs, such as winget's,
+  // leave Listenbox closed.
+  Result := CmdLineParamExists('/UPGRADE');
 end;
 
 function InitializeSetup: Boolean;
