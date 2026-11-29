@@ -21,6 +21,10 @@ ffmpeg -f lavfi -i 'testsrc2=size=320x180:rate=25:duration=8.4' \
 ffmpeg -i avc-aac-long-gop.mp4 -vn -c:a libopus -b:a 96k opus-long.webm
 ```
 
+`avc-aac-flat.mp4` is `apps/fixtures/e2e/source-video-flat-720p.mp4`: seven
+almost still seconds whose encoded size shows whether an encode spends bits on
+the picture or on a fixed bitrate.
+
 `hls-long-gop/` is an independently generated, single-file HLS package of the
 same recording for the parent Dashboard browser regression. It exercises
 the published layout, separate `init.mp4` and `<ordinal>.m4s` objects, and

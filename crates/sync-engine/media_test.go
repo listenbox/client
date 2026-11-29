@@ -234,6 +234,24 @@ func TestSeparateOpusAndAvcProducePlayableMp4AndHls(t *testing.T) {
 	assertVideoPackage(t, true)
 }
 
+func TestStillVideoIsSizedByItsPicture(t *testing.T) {
+	t.Parallel()
+	directory := t.TempDir()
+	raw, err := os.ReadFile(mediaFixture("avc-aac-flat.mp4"))
+	requireNoError(t, err)
+	// #nosec G703 -- The test writes inside its own temporary directory.
+	requireNoError(t, os.WriteFile(filepath.Join(directory, "source-video"), raw, 0o600))
+	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+	defer cancel()
+	_, err = PrepareVideo(ctx, directory, false, 1080, "en")
+	requireNoError(t, err)
+	info, err := os.Stat(filepath.Join(directory, "video.mp4"))
+	requireNoError(t, err)
+	if bitrate := info.Size() * 8 / 7; bitrate > 450_000 {
+		t.Fatalf("still 720p video = %d bps", bitrate)
+	}
+}
+
 func TestInvalidAudioFailsWithoutLeavingAnOutput(t *testing.T) {
 	t.Parallel()
 	directory := t.TempDir()

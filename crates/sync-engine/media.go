@@ -34,6 +34,7 @@ const (
 	minimumSeekFrames     = 2
 	millisecondsPerSecond = 1000
 	seekPreviewBitrate    = 12000
+	videoMinimumQuantizer = "18"
 	height180p            = 180
 	height360p            = 360
 	height720p            = 720
@@ -395,6 +396,17 @@ type videoEncoder struct {
 	next, limit, gop int64
 }
 
+func videoEncoderOptions(iframe bool) map[string]string {
+	options := map[string]string{"allow_skip_frames": "0", "rc_mode": "bitrate"}
+	if !iframe {
+		options["profile"] = "high"
+		// The finest quantizer is the quality target: a still picture stays small
+		// and the ladder bitrate only bounds a busy one.
+		options["qmin"] = videoMinimumQuantizer
+	}
+	return options
+}
+
 func newVideoEncoder(
 	source *a.Stream,
 	decoder *a.CodecContext,
@@ -426,7 +438,7 @@ func newVideoEncoder(
 		}
 	}()
 	state.configure(width, height, rate, bitrate, iframe)
-	options, err := mediaOptions(map[string]string{"allow_skip_frames": "0", "rc_mode": "bitrate"})
+	options, err := mediaOptions(videoEncoderOptions(iframe))
 	if err != nil {
 		return nil, err
 	}
