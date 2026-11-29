@@ -8,7 +8,7 @@ require (
 	github.com/asticode/go-astiav v0.43.0
 	github.com/buke/quickjs-go v0.7.8
 	github.com/ebitengine/purego v0.11.1
-	github.com/egoist/mygo v0.9.0
+	github.com/egoist/mygo v0.10.0
 	github.com/gofrs/flock v0.13.1
 	github.com/google/uuid v1.6.0
 	github.com/gosimple/slug v1.15.0
