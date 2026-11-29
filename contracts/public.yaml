@@ -3170,6 +3170,24 @@ components:
           $ref: "#/components/schemas/ShowID"
         show_slug:
           $ref: "#/components/schemas/ShowSlug"
+        videos_imported:
+          minimum: 0
+          type: integer
+          format: int64
+        videos_skipped:
+          minimum: 0
+          type: integer
+          format: int64
+        video_skip_reason:
+          type: string
+          enum:
+            - video_plan_required
+            - video_hours_exceeded
+            - video_unavailable
+            - audio_show
+          description: "Why skipped videos stayed audio-only: the plan hosts no video, its
+            video hours ran out, the source could not be read, or the podcast is
+            an audio podcast."
       required:
         - type
         - status
