@@ -56,10 +56,15 @@ function GetTickCount64: Int64;
   external 'GetTickCount64@kernel32.dll stdcall';
 
 function IsUpgrade: Boolean;
+var
+  Index: Integer;
 begin
   // The update feed passes /UPGRADE; other silent installs, such as winget's,
   // leave Listenbox closed.
-  Result := CmdLineParamExists('/UPGRADE');
+  Result := False;
+  for Index := 1 to ParamCount do
+    if CompareText(ParamStr(Index), '/UPGRADE') = 0 then
+      Result := True;
 end;
 
 function InitializeSetup: Boolean;
