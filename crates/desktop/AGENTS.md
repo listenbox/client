@@ -20,3 +20,4 @@
   writes and native media work before logout, updater replacement or exit.
 - Headless captures establish application layout and interaction, not native
   window chrome, installed upgrades, first-frame latency or OS accessibility.
+- After every UI change, send the user a headless capture of the changed UI.
