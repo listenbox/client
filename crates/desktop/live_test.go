@@ -43,6 +43,7 @@ func TestMain(m *testing.M) {
 		"live_team_import":                   "TestLiveTeamImport",
 		"live_import":                        "TestLiveImport",
 		"live_import_payment_required":       "TestLiveImportPaymentRequired",
+		"live_channel_scope":                 "TestLiveChannelScope",
 	}
 	if len(os.Args) > 1 {
 		if name, ok := aliases[os.Args[1]]; ok {
@@ -621,6 +622,34 @@ func TestLiveImport(t *testing.T) {
 	h.wait(func() bool { return len(h.w.jobs) == 0 && !h.w.loading })
 	if h.w.reports[h.w.selected].Added != 0 {
 		t.Fatal("manual sync duplicated imported media")
+	}
+}
+
+// A creator sees which of a channel's recordings its URL imports before
+// importing: every upload, the videos alone, or that Shorts alone can't be
+// imported yet. Sources are the channel, its Shorts tab and its Videos tab.
+func TestLiveChannelScope(t *testing.T) {
+	t.Parallel()
+	h, scenario := liveDesktop(t, false)
+	h.click("Import from YouTube")
+	for index, want := range []string{
+		"Imports every upload on this channel: videos, Shorts and finished livestreams.",
+		"Importing only a channel's Shorts isn't available yet.",
+		"Imports this channel's videos. Shorts and livestreams are left out.",
+	} {
+		h.click("YouTube URL")
+		h.screen.Key(ui.Cmd, ui.KeyA)
+		h.screen.Type(scenario.Sources[index])
+		h.screen.Frame()
+		if !slices.ContainsFunc(h.screen.Texts(), func(text string) bool { return strings.HasPrefix(text, want) }) {
+			t.Fatalf("%s shows %q, want %q", scenario.Sources[index], h.screen.Texts(), want)
+		}
+	}
+	h.w.importTeam = scenario.Team
+	h.click("Import")
+	h.importFinished()
+	if value(h.w.show().Youtube.Url) != scenario.Source || h.w.reports[h.w.selected].Added != 1 {
+		t.Fatal("Videos tab import did not keep its channel tab", value(h.w.show().Youtube.Url))
 	}
 }
 

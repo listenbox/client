@@ -522,6 +522,23 @@ func (w *Workspace) importForm(c *ui.Context) {
 	card(c, func() { w.importFields(c) })
 }
 
+// channelScopeText tells the creator which of a channel's recordings the
+// pasted channel URL imports, before they start the import.
+func channelScopeText(scope s.ChannelScope) string {
+	switch scope {
+	case s.ChannelUploads:
+		return "Imports every upload on this channel: videos, Shorts and finished livestreams. " +
+			"To leave out Shorts and livestreams, paste the channel's /videos URL instead."
+	case s.ChannelVideos:
+		return "Imports this channel's videos. Shorts and livestreams are left out."
+	case s.ChannelShorts:
+		return "Importing only a channel's Shorts isn't available yet. Paste the channel URL to " +
+			"import every upload, or its /videos URL to leave out Shorts."
+	case s.NotChannel:
+	}
+	return ""
+}
+
 // importFields is the import card: the source, its format, the owning team,
 // preparation progress and the actions.
 //
@@ -533,6 +550,13 @@ func (w *Workspace) importFields(c *ui.Context) {
 		Placeholder("Paste a YouTube URL").
 		FillWidth().
 		Disabled(w.creating)
+	switch scope := s.ChannelImportScope(w.importSource); scope {
+	case s.ChannelUploads, s.ChannelVideos:
+		ui.Text(c, channelScopeText(scope)).TextColor(d.fgSoft)
+	case s.ChannelShorts:
+		ui.Text(c, channelScopeText(scope)).TextColor(d.dangerText)
+	case s.NotChannel:
+	}
 	ui.Row(c).Gap(d.lg).Children(func() {
 		ui.Radio(c, &w.importKind, p.ShowSourceKindAudio, "Audio").Disabled(w.creating)
 		ui.Radio(c, &w.importKind, p.ShowSourceKindVideo, "Video").Disabled(w.creating)

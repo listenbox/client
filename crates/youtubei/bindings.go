@@ -53,10 +53,17 @@ type PlaylistAlert struct {
 	Type      string `json:"type"`
 	AlertType string `json:"alert_type"`
 }
+
+// PlaylistAuthor is the channel YouTube names as a playlist's owner.
+type PlaylistAuthor struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
 type Playlist struct {
 	owner           *Engine
 	Handle          int             `json:"handle"`
 	Title           string          `json:"title"`
+	Author          *PlaylistAuthor `json:"author"`
 	Thumbnails      []Thumbnail     `json:"thumbnails"`
 	Items           []PlaylistItem  `json:"items"`
 	Alerts          []PlaylistAlert `json:"alerts"`
@@ -195,6 +202,7 @@ const __text=value=>value?.text??null;
 const __playability=status=>{if(!status)return null;const screen=status.error_screen;const message=screen?.content??screen;return {status:status.status,reason:status.reason??'',subreason:message?.subreason?.toString()??message?.reason?.toString()??''}};
 const __playlist=page=>({
   handle:__retain(page),title:page.info?.title??'',thumbnails:page.info?.thumbnails??[],
+  author:page.info?.author?{id:page.info.author.id??'',name:page.info.author.name??''}:null,
   has_continuation:page.has_continuation,is_complete:page.is_complete,
   alerts:Array.from(page.page?.alerts??[],a=>({type:a.type,alert_type:a.alert_type})),
   items:Array.from(page.items,n=>{

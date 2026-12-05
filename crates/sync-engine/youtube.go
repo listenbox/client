@@ -68,26 +68,111 @@ func CollectionSource(source string) (string, error) {
 	return "https://www.youtube.com/playlist?list=" + ids[0], nil
 }
 
-func channelPath(u *url.URL) (string, error) {
-	path := strings.TrimSuffix(strings.TrimRight(u.Path, "/"), "/videos")
+// Tabs a channel URL may name. The home tab, /featured, stands for the channel
+// itself.
+const (
+	videosTab = "/videos"
+	shortsTab = "/shorts"
+	homeTab   = "/featured"
+)
+
+// channelPlaylistPrefixes maps the tab a channel URL names to the playlist
+// YouTube keeps of it: every upload (videos, Shorts and livestreams), or the
+// long-form videos alone, as the channel's Videos tab lists them.
+var channelPlaylistPrefixes = map[string]string{"": "UU", videosTab: "UULF"}
+
+// ChannelScope is which of a channel's recordings a channel URL imports.
+type ChannelScope int
+
+const (
+	// NotChannel is any URL that names no channel.
+	NotChannel ChannelScope = iota
+	// ChannelUploads is every upload: videos, Shorts and finished livestreams.
+	ChannelUploads
+	// ChannelVideos is the long-form videos alone, without Shorts or livestreams.
+	ChannelVideos
+	// ChannelShorts is the Shorts alone, which cannot be imported yet.
+	ChannelShorts
+)
+
+// ChannelImportScope says which of a channel's recordings source would
+// import, so a creator can confirm it before importing.
+func ChannelImportScope(source string) ChannelScope {
+	source = strings.TrimSpace(source)
+	u, err := url.Parse(source)
+	if err != nil || !validCollectionURL(u, source) || u.Query().Has("list") || u.Query().Has("v") {
+		return NotChannel
+	}
+	path, tab, err := parseChannel(u)
+	switch {
+	case err != nil || path == "":
+		return NotChannel
+	case tab == videosTab:
+		return ChannelVideos
+	case tab == shortsTab:
+		return ChannelShorts
+	}
+	return ChannelUploads
+}
+
+// errShortsOnly refuses a channel's Shorts tab. YouTube's playlist of a
+// channel's Shorts lists only the newest hundred, so syncing it would read
+// older Shorts as removed.
+//
+//nolint:staticcheck // End-user guidance.
+var errShortsOnly = errors.New(
+	"Importing only a channel's Shorts isn't available yet. Use the channel URL to import " +
+		"every upload, or its /videos URL to leave out Shorts.",
+)
+
+// splitChannelTab separates a channel path from the tab it names.
+func splitChannelTab(path string) (string, string) {
+	for _, tab := range []string{videosTab, shortsTab, homeTab} {
+		if channel, found := strings.CutSuffix(path, tab); found {
+			if tab == homeTab {
+				return channel, ""
+			}
+			return channel, tab
+		}
+	}
+	return path, ""
+}
+
+// parseChannel validates a channel URL's ID or handle, returning its canonical
+// path and the tab it names. A URL of no channel has no path.
+func parseChannel(u *url.URL) (string, string, error) {
+	path, tab := splitChannelTab(strings.TrimRight(u.Path, "/"))
 	if id, ok := strings.CutPrefix(path, "/channel/"); ok {
 		if !validChannelID(id) {
-			return "", errors.New("invalid YouTube channel ID")
+			return "", "", errors.New("invalid YouTube channel ID")
 		}
-		return "/channel/" + id, nil
+		return "/channel/" + id, tab, nil
 	}
 	if handle, ok := strings.CutPrefix(path, "/@"); ok {
 		if handle == "" || len([]rune(handle)) > 100 {
-			return "", errors.New("invalid YouTube channel handle")
+			return "", "", errors.New("invalid YouTube channel handle")
 		}
 		for _, c := range handle {
 			if !unicode.IsLetter(c) && !unicode.IsNumber(c) && c != '.' && c != '_' && c != '-' {
-				return "", errors.New("invalid YouTube channel handle")
+				return "", "", errors.New("invalid YouTube channel handle")
 			}
 		}
-		return "/@" + url.PathEscape(handle), nil
+		return "/@" + url.PathEscape(handle), tab, nil
 	}
-	return "", nil
+	return "", "", nil
+}
+
+// channelPath is an importable channel URL's canonical path with its tab, or
+// "" for a URL of no channel.
+func channelPath(u *url.URL) (string, error) {
+	path, tab, err := parseChannel(u)
+	if err != nil || path == "" {
+		return "", err
+	}
+	if tab == shortsTab {
+		return "", errShortsOnly
+	}
+	return path + tab, nil
 }
 
 func validYouTubeID(id string) bool {
@@ -108,20 +193,42 @@ func validChannelID(id string) bool {
 }
 
 func collectionPlaylistID(u *url.URL) string {
-	if id, ok := strings.CutPrefix(u.Path, "/channel/"); ok && validChannelID(id) {
-		return "UU" + id[2:]
+	path, tab := splitChannelTab(u.Path)
+	if id, ok := strings.CutPrefix(path, "/channel/"); ok && validChannelID(id) {
+		if prefix, known := channelPlaylistPrefixes[tab]; known {
+			return prefix + id[2:]
+		}
 	}
 	return u.Query().Get("list")
 }
 
+// collectionTitle names a podcast after its source: a playlist or a whole
+// channel by its title, and a channel's Videos tab by its channel, since
+// YouTube titles that playlist just "Videos".
+func collectionTitle(u *url.URL, head youtubei.Playlist) (string, error) {
+	path, tab := splitChannelTab(u.Path)
+	id, channel := strings.CutPrefix(path, "/channel/")
+	if !channel || tab == "" {
+		return head.Title, nil
+	}
+	if head.Author == nil || head.Author.ID != id || strings.TrimSpace(head.Author.Name) == "" {
+		return "", errors.New("YouTube did not name this playlist's channel")
+	}
+	return strings.TrimSpace(head.Author.Name), nil
+}
+
 var initialDataPattern = regexp.MustCompile(`<script\b[^>]*>\s*(?:var\s+)?ytInitialData\s*=\s*`)
 
+// resolveChannel identifies a handle's channel from its page, keeping the tab
+// the URL names; any other collection is already canonical.
 func (api *API) resolveChannel(ctx context.Context, collection string) (string, error) {
 	u, _ := url.Parse(collection)
-	if !strings.HasPrefix(u.Path, "/@") {
+	path, tab := splitChannelTab(u.Path)
+	if !strings.HasPrefix(path, "/@") {
 		return collection, nil
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, collection, nil)
+	page := strings.TrimSuffix(collection, tab)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, page, nil)
 	if err != nil {
 		return "", err
 	}
@@ -156,7 +263,7 @@ func (api *API) resolveChannel(ctx context.Context, collection string) (string, 
 	if !validChannelID(data.Metadata.Channel.ID) {
 		return "", errors.New("YouTube channel metadata has no valid channel ID")
 	}
-	return "https://www.youtube.com/channel/" + data.Metadata.Channel.ID, nil
+	return "https://www.youtube.com/channel/" + data.Metadata.Channel.ID + tab, nil
 }
 
 type ImportEvent struct {
@@ -1056,7 +1163,10 @@ func (yt *YouTube) importCollectionSnapshot(
 	if err != nil {
 		return "", nil, PlaylistSnapshot{}, err
 	}
-	title = head.Title
+	title, err = collectionTitle(cu, head)
+	if err != nil {
+		return "", nil, PlaylistSnapshot{}, err
+	}
 	if kind == p.ShowSourceKindVideo {
 		snapshot, err = yt.CompletePlaylist(ctx, head, func(scan PlaylistScan) {
 			preparation.Stage = "scanning_playlist"
