@@ -121,7 +121,21 @@ func (c *Client) Catalog(ctx context.Context) (Catalog, error) {
 		)
 	})
 	group.Go(func() error {
-		return api.JSON(groupCtx, "GET", "/s/shows?youtube_imports_only=true", nil, &catalog.Shows)
+		// An imported show that now publishes to YouTube stays visible with its
+		// direction explained instead of vanishing.
+		var shows []p.Show
+		if err := api.JSON(groupCtx, "GET", "/s/shows", nil, &shows); err != nil {
+			return err
+		}
+		for _, show := range shows {
+			// Connecting a destination links the show too: a publishing show
+			// belongs here only if a desktop app has imported it before.
+			if show.Youtube.Url != nil &&
+				(!PublishesToYouTube(show) || show.Youtube.LastCheckedAt != nil) {
+				catalog.Shows = append(catalog.Shows, show)
+			}
+		}
+		return nil
 	})
 	group.Go(func() error { return api.JSON(groupCtx, "GET", "/s/whoami", nil, &account) })
 	if err := group.Wait(); err != nil {
@@ -135,6 +149,12 @@ func (c *Client) Catalog(ctx context.Context) (Catalog, error) {
 	}
 	c.saveCatalog(ctx, catalog)
 	return catalog, nil
+}
+
+// PublishesToYouTube reports that the show's content flows from Listenbox to
+// YouTube: an active publishing destination stops its YouTube import.
+func PublishesToYouTube(show p.Show) bool {
+	return show.Youtube.DestinationStatus == p.YouTubeDestinationStatusActive
 }
 
 func (c *Client) Episodes(ctx context.Context, slug string) ([]p.EpisodeListItem, error) {

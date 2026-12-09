@@ -219,6 +219,15 @@ func TestSidebarResizesWithoutResettingOnNavigation(t *testing.T) {
 			desktopNoError(t, png.Encode(file, h.screen.Image()))
 			desktopNoError(t, file.Close())
 		}
+		h.screen.SetDark(false)
+		h.w.catalog.Shows[0].HasActiveSubscription = true
+		h.w.catalog.Shows[0].Youtube.DestinationStatus = p.YouTubeDestinationStatusActive
+		h.screen.Frame()
+		// #nosec G703 -- The test owns the configured temporary profile and artifact paths.
+		file, err := os.Create(filepath.Join(directory, "workspace-publishing.png"))
+		desktopNoError(t, err)
+		desktopNoError(t, png.Encode(file, h.screen.Image()))
+		desktopNoError(t, file.Close())
 	}
 }
 

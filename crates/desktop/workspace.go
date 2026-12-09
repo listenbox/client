@@ -461,7 +461,7 @@ func (w *Workspace) syncDue() {
 	}
 	var shows []p.Show
 	for _, show := range w.catalog.Shows {
-		if show.HasActiveSubscription && !w.paused[show.Slug] {
+		if w.syncable(show) {
 			shows = append(shows, show)
 		}
 	}
@@ -499,25 +499,34 @@ func (w *Workspace) syncAll() {
 		return
 	}
 	for _, show := range w.catalog.Shows {
-		if show.HasActiveSubscription && !w.paused[show.Slug] {
+		if w.syncable(show) {
 			w.sync(show.Slug)
 		}
 	}
+}
+
+// syncable is a podcast the scheduled scans import: on a plan, not paused here
+// and not publishing from Listenbox to YouTube.
+func (w *Workspace) syncable(show p.Show) bool {
+	return show.HasActiveSubscription && !w.paused[show.Slug] && !s.PublishesToYouTube(show)
 }
 
 func (w *Workspace) sync(slug string) {
 	if _, active := w.jobs[slug]; active || w.stopping {
 		return
 	}
-	ctx, cancel := context.WithCancel(w.ctx)
-	w.jobs[slug] = cancel
-	w.paused[slug] = false
 	team := ""
 	for _, show := range w.catalog.Shows {
 		if show.Slug == slug {
+			if s.PublishesToYouTube(show) {
+				return
+			}
 			team = show.TeamId
 		}
 	}
+	ctx, cancel := context.WithCancel(w.ctx)
+	w.jobs[slug] = cancel
+	w.paused[slug] = false
 	w.launch(func(context.Context) func() {
 		report, err := w.client.Sync(ctx, slug)
 		return func() {

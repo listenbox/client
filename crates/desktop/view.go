@@ -197,9 +197,12 @@ func (w *Workspace) library(c *ui.Context) {
 				}
 				startAligned(c, title)
 				label := episodeCount(show.EpisodeCount)
-				if w.paused[show.Slug] {
+				switch {
+				case s.PublishesToYouTube(show):
+					label = "Publishing to YouTube"
+				case w.paused[show.Slug]:
 					label = "Paused"
-				} else if w.jobs[show.Slug] != nil {
+				case w.jobs[show.Slug] != nil:
 					label = "Syncing…"
 				}
 				typeField.set(c, ui.Text(c, label)).TextColor(d.fgSoft).SingleLine()
@@ -365,6 +368,18 @@ func (w *Workspace) podcast(c *ui.Context, show p.Show) {
 							c.OpenURL(target)
 						}
 					}
+				case s.PublishesToYouTube(show):
+					ui.Column(c).Grow(1).MinWidth(0).Gap(d.xs).Children(func() {
+						ui.Text(c, "Publishing to YouTube")
+						ui.Text(c, "Episodes go from Listenbox to YouTube, so importing from "+
+							"YouTube is off. Pause or remove the YouTube destination to import again.").
+							TextColor(d.fgSoft)
+					})
+					if primaryButton(c, "Manage publishing").Clicked() {
+						if target, err := w.client.Config.PublishingURL(show.TeamId, show.Id); err == nil {
+							c.OpenURL(target)
+						}
+					}
 				case syncing:
 					ui.Spinner(c).Label("Syncing")
 					ui.Text(c, "Syncing with YouTube…").Grow(1)
@@ -436,7 +451,7 @@ func (w *Workspace) episodeCard(c *ui.Context, show p.Show, rows []episodeRow, h
 		if hasIssues {
 			ui.Checkbox(c, &w.notImported, "Not imported")
 			if button(c, "Retry imports").
-				Disabled(!show.HasActiveSubscription || syncing).
+				Disabled(!show.HasActiveSubscription || syncing || s.PublishesToYouTube(show)).
 				Clicked() {
 				w.sync(show.Slug)
 			}

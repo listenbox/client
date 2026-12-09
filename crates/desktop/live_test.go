@@ -378,8 +378,18 @@ func TestLiveArtwork(t *testing.T) {
 func TestLiveServerDirection(t *testing.T) {
 	t.Parallel()
 	h, scenario := liveDesktop(t, true)
-	if len(h.w.catalog.Shows) != 0 || h.w.selected != "" || len(h.w.jobs) != 0 {
-		t.Fatal("server publishing direction leaked into the import library")
+	if len(h.w.catalog.Shows) != 0 {
+		t.Fatal("a podcast that only publishes leaked into the import library")
+	}
+	h.control(scenario, "imported-before")
+	h.click("Refresh library")
+	h.wait(func() bool { return !h.w.loading && len(h.w.catalog.Shows) == 1 })
+	h.w.syncAll()
+	h.w.sync(scenario.Slug)
+	h.screen.Frame()
+	_, explained := h.screen.Find("Manage publishing")
+	if h.w.selected != scenario.Slug || len(h.w.jobs)+len(h.w.reports) != 0 || !explained {
+		t.Fatalf("publishing podcast was hidden, imported or unexplained: %s %q", h.w.errorText, h.screen.Texts())
 	}
 	h.control(scenario, "pause-destination")
 	h.click("Refresh library")

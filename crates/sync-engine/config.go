@@ -151,6 +151,15 @@ func (c Config) ShowURL(team, show string) (string, error) {
 	return c.DashboardOrigin + "/" + team + "/shows/" + show, nil
 }
 
+// PublishingURL is the Dashboard page of the show's YouTube destination.
+func (c Config) PublishingURL(team, show string) (string, error) {
+	target, err := c.ShowURL(team, show)
+	if err != nil {
+		return "", err
+	}
+	return target + "/youtube-publishing", nil
+}
+
 func (c Config) UpgradeURL(team string) (string, error) {
 	if !ValidID(team, "team_") {
 		return "", fmt.Errorf("invalid upgrade team identifier %q", team)
