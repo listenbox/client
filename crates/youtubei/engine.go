@@ -45,6 +45,13 @@ type (
 const (
 	runtimeMemoryLimit = 768 << 20
 	runtimeStackLimit  = 4 << 20
+	// QuickJS's js_std_loop_once results: more JavaScript jobs are ready, or
+	// one of them failed, as an interrupted job does. Anything else is idle.
+	loopJobsReady = 0
+	loopJobFailed = -2
+	// loopIdlePoll is how long an idle runtime waits for Go-scheduled work, as
+	// in quickjs-go's Await.
+	loopIdlePoll = time.Millisecond
 )
 
 func (err *Error) Error() string { return err.Message }
@@ -340,16 +347,9 @@ func (engine *Engine) own(initial context.Context, fetch Fetch, bundle Bundle, r
 		result.Free()
 	}
 	ready <- nil
-	lifetime := js.Eval(`new Promise(resolve=>{globalThis.__finishEngine=resolve})`)
 	pending := make(map[int64]call)
 	var nextCall int64
 	closing := false
-	finishIfDrained := func() {
-		if closing && len(pending) == 0 {
-			result := globals.Call("__finishEngine")
-			result.Free()
-		}
-	}
 	complete := func(id int64, value reply) {
 		request, ok := pending[id]
 		if !ok {
@@ -360,7 +360,6 @@ func (engine *Engine) own(initial context.Context, fetch Fetch, bundle Bundle, r
 			value.err = request.ctx.Err()
 		}
 		request.result <- value
-		finishIfDrained()
 	}
 	jobs.Go(func() error {
 		for request := range engine.calls {
@@ -429,12 +428,22 @@ func (engine *Engine) own(initial context.Context, fetch Fetch, bundle Bundle, r
 				promise.Free()
 			})
 		}
-		js.Schedule(func(*q.Context) { closing = true; finishIfDrained() })
+		js.Schedule(func(*q.Context) { closing = true })
 		return nil
 	})
-	result := js.Await(lifetime)
-	if result != nil {
-		result.Free()
+	// Go, not JavaScript, decides when the runtime stops. After Close it drains
+	// accepted calls, unless the engine context is cancelled: the interrupt
+	// handler then aborts any JavaScript, including callbacks that would settle
+	// those calls, so waiting on JavaScript could last forever.
+run:
+	for !closing || (len(pending) > 0 && initial.Err() == nil) {
+		switch js.LoopOnce() {
+		case loopJobsReady:
+		case loopJobFailed:
+			break run
+		default:
+			time.Sleep(loopIdlePoll)
+		}
 	}
 	for id := range pending {
 		err := initial.Err()

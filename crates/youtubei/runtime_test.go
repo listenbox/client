@@ -500,6 +500,40 @@ func TestSharedWorkerOverlapsCallsFromOtherThreadsAndDrainsOnDrop(t *testing.T) 
 	}
 }
 
+// Once the engine's context is cancelled, its interrupt handler aborts the
+// JavaScript the engine runs on its own, such as a timer callback that would
+// settle a call. Close must still return, and fail that call, instead of
+// waiting for JavaScript that can no longer run.
+func TestCloseFailsCallsThatACancelledEngineCanNoLongerSettle(t *testing.T) {
+	t.Parallel()
+	armed := make(chan struct{})
+	engineContext, cancelEngine := context.WithCancel(t.Context())
+	engine, err := New(engineContext, func(context.Context, FetchRequest) (FetchResponse, error) {
+		close(armed)
+		return FetchResponse{Status: 200}, nil
+	}, Embedded())
+	noRuntimeError(t, err)
+	cancelEngine()
+	// The call's synchronous JavaScript runs under its own live context: it
+	// reports through the host transport and arms a timer. The timer callback
+	// runs under the cancelled engine context and is interrupted before it
+	// settles the call.
+	call := make(chan error, 1)
+	go func() {
+		call <- engine.Call(t.Context(), `()=>new Promise(resolve=>{
+			__hostFetchStart({url:'https://fixture.invalid/armed',method:'GET',headers:[],body:null});
+			setTimeout(()=>{for(let i=0;i<100000;i++){}resolve(true)});
+		})`, nil, nil)
+	}()
+	awaitClosed(t, armed, "call did not arm its timer")
+	closed := make(chan struct{})
+	go func() { engine.Close(); close(closed) }()
+	awaitClosed(t, closed, "Close waited for a call the cancelled engine cannot settle")
+	if err := awaitError(t, call, "call did not end with the engine"); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+}
+
 func TestCancellationInterruptsJavascriptExecution(t *testing.T) {
 	t.Parallel()
 	entered := make(chan struct{})
