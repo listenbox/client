@@ -290,6 +290,9 @@ func TestTeamSwitcherShowsEachTeamsPlan(t *testing.T) {
 		}
 		return true
 	}
+	// A podcast's facts name its format, Audio or Video, as plans do, so the
+	// plans are read with no podcast open.
+	h.w.selected = ""
 	h.screen.Frame()
 	if shows("Free") || shows("Audio") || shows("Video") {
 		t.Fatalf("All teams shows a plan: %q", h.screen.Texts())
@@ -299,6 +302,7 @@ func TestTeamSwitcherShowsEachTeamsPlan(t *testing.T) {
 		t.Fatalf("team menu misses a plan: %q", h.screen.Texts())
 	}
 	h.click("Library 2")
+	h.w.selected = ""
 	h.screen.Frame()
 	if !shows("Audio") || shows("Free") || shows("Video") {
 		t.Fatalf("switcher misses the selected team's plan: %q", h.screen.Texts())

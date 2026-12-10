@@ -1,144 +1,356 @@
 ---
-name: Listenbox Desktop Native
-description: The monorepo's Listenbox design system, projected onto MyGo's native UI.
-extends: ../../../../DESIGN.md
+name: Listenbox Desktop
+description: One neutral scale does the work; periwinkle appears only where something is happening.
 colors:
-  background-light: "#ffffff"
-  background-dark: "{colors.ink}"
-  sheet-light: "#ffffff"
-  sheet-dark: "{colors.ink-raised}"
-  rail-light: "#ffffff"
-  rail-dark: "{colors.ink-raised}"
-  control-light: "{colors.paper}"
-  control-dark: "{colors.ink-tile}"
-  control-hover-light: "{colors.paper-deep}"
-  control-hover-dark: "{colors.ink-line}"
-  fg-light: "{colors.fg}"
-  fg-dark: "{colors.snow}"
-  fg-soft-light: "{colors.fg-soft}"
-  fg-soft-dark: "{colors.snow-soft}"
-  edge-light: "{colors.fg-faint}"
-  edge-dark: "{colors.snow-faint}"
-  line-light: "{colors.line}"
-  line-dark: "{colors.ink-line}"
-  selected-light: "{colors.mist}"
-  action: "{colors.accent}"
-  action-hover: "{colors.accent-hover}"
-  focus-light: "{colors.accent}"
-  focus-dark: "{colors.accent-light}"
-  danger-light: "{colors.danger}"
-  danger-dark: "{colors.danger-on-ink}"
-  success-light: "{colors.ok}"
-  success-dark: "{colors.ok-on-ink}"
+  periwinkle: "#5165ee"
+  periwinkle-on-ink: "#8f9cff"
+  white: "#ffffff"
+  neutral-50: "#fafafa"
+  neutral-100: "#f4f4f4"
+  neutral-150: "#efefef"
+  neutral-200: "#ebebeb"
+  neutral-250: "#e5e5e5"
+  neutral-500: "#737373"
+  neutral-600: "#525252"
+  neutral-700: "#333333"
+  neutral-900: "#171717"
+  ink-900: "#111111"
+  ink-850: "#181818"
+  ink-800: "#1c1c1c"
+  ink-750: "#202020"
+  ink-700: "#242424"
+  ink-650: "#2a2a2a"
+  ink-600: "#2f2f2f"
+  ink-300: "#8a8a8a"
+  ink-200: "#a3a3a3"
+  ink-100: "#d4d4d4"
+  ink-50: "#ededed"
+  danger: "#d4483f"
+  danger-text: "#ae3e37"
+  danger-on-ink: "#ff8a80"
+  ok: "#377d40"
+  ok-on-ink: "#7fd08a"
 typography:
-  page-title: "{typography.headline}"
-  title: "{typography.title-panel}"
-  label: "{typography.label}"
-  badge: "{typography.tag}"
+  podcast-title:
+    fontFamily: "system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
+    fontSize: "26px"
+    fontWeight: 600
+    letterSpacing: "-0.025em"
+  screen-title:
+    fontFamily: "system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
+    fontSize: "22px"
+    fontWeight: 600
+    letterSpacing: "-0.02em"
+  figure:
+    fontFamily: "system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
+    fontSize: "16px"
+    fontWeight: 600
+    letterSpacing: "-0.01em"
+    fontFeature: "tnum"
+  heading:
+    fontFamily: "system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
+    fontSize: "13px"
+    fontWeight: 600
+  row-title:
+    fontFamily: "system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
+    fontSize: "13px"
+    fontWeight: 600
+  body:
+    fontFamily: "system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
+    fontSize: "13px"
+    fontWeight: 400
+  control:
+    fontFamily: "system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
+    fontSize: "13px"
+    fontWeight: 500
+  small:
+    fontFamily: "system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
+    fontSize: "12px"
+    fontWeight: 400
+  column:
+    fontFamily: "system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
+    fontSize: "12px"
+    fontWeight: 500
+  badge:
+    fontFamily: "system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
+    fontSize: "11px"
+    fontWeight: 600
+  badge-detail:
+    fontFamily: "system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif"
+    fontSize: "10px"
+    fontWeight: 700
+    letterSpacing: "0.02em"
 rounded:
-  control: "{rounded.ctl}"
-  tile: "{rounded.tile}"
-  sheet: "{rounded.sheet}"
-spacing: "{spacing}"
+  line: "1px"
+  badge-detail: "3px"
+  badge: "4px"
+  control: "6px"
+  cover-small: "6px"
+  notice: "8px"
+  popover: "10px"
+  cover-large: "10px"
+  sheet: "12px"
+spacing:
+  xs: "4px"
+  sm: "8px"
+  md: "12px"
+  lg: "16px"
+  xl: "24px"
+  xxl: "32px"
+  rail-inset: "12px"
+  field-inset: "10px"
+  section-gap: "28px"
+  content-inset: "32px"
+components:
+  button-primary:
+    backgroundColor: "{colors.neutral-900}"
+    textColor: "{colors.white}"
+    typography: "{typography.control}"
+    rounded: "{rounded.control}"
+    height: "28px"
+    padding: "0 12px"
+  button-primary-hover:
+    backgroundColor: "{colors.neutral-700}"
+  button-primary-dark:
+    backgroundColor: "{colors.ink-50}"
+    textColor: "{colors.ink-900}"
+  button-primary-dark-hover:
+    backgroundColor: "{colors.ink-100}"
+  button-ghost:
+    backgroundColor: "{colors.white}"
+    textColor: "{colors.neutral-900}"
+    typography: "{typography.control}"
+    rounded: "{rounded.control}"
+    height: "28px"
+    padding: "0 12px"
+  button-ghost-hover:
+    backgroundColor: "{colors.neutral-100}"
+  button-quiet:
+    textColor: "{colors.neutral-600}"
+    typography: "{typography.control}"
+    rounded: "{rounded.control}"
+    height: "28px"
+    padding: "0 12px"
+  field:
+    backgroundColor: "{colors.neutral-150}"
+    textColor: "{colors.neutral-900}"
+    typography: "{typography.body}"
+    rounded: "{rounded.control}"
+    height: "28px"
+    padding: "0 10px"
+  podcast-row:
+    typography: "{typography.row-title}"
+    rounded: "{rounded.control}"
+    padding: "8px"
+  podcast-row-hover:
+    backgroundColor: "{colors.neutral-100}"
+  podcast-row-selected:
+    backgroundColor: "{colors.neutral-200}"
+  menu-item:
+    typography: "{typography.body}"
+    rounded: "{rounded.control}"
+    height: "28px"
+    padding: "0 8px"
+  menu-item-highlighted:
+    backgroundColor: "{colors.neutral-100}"
+  plan-badge:
+    backgroundColor: "{colors.neutral-150}"
+    textColor: "{colors.neutral-600}"
+    typography: "{typography.badge}"
+    rounded: "{rounded.badge}"
+    height: "18px"
+    padding: "0 6px"
+  plan-badge-free:
+    textColor: "{colors.neutral-500}"
+    typography: "{typography.badge}"
+    rounded: "{rounded.badge}"
+    height: "18px"
+    padding: "0 6px"
+  episode-row:
+    typography: "{typography.body}"
+    padding: "10px 0"
+  progress-line:
+    backgroundColor: "{colors.neutral-150}"
+    rounded: "{rounded.line}"
+    height: "2px"
 ---
 
-# Listenbox Desktop
+# Design System: Listenbox Desktop
 
-The desktop app has no design system of its own. The monorepo's
-[DESIGN.md](../../../../DESIGN.md) owns identity, color, type, shape, depth,
-copy and accessibility for every surface, the desktop included. This file only
-says how those rules land in native UI. Where the two disagree, the root wins
-and this file is wrong.
+## Overview
 
-Screen composition and interaction concepts belong in the
-[desktop surface brief](../../.impeccable/surfaces/apps-client-crates-desktop.md),
-and the role-to-theme mapping in
-[native-projection.json](../../.impeccable/native-projection.json).
+**Creative North Star: "The Monochrome Instrument"**
 
-## Native, never web
+The desktop app is a quiet native instrument for watching YouTube imports land
+on Listenbox. One untinted neutral scale, near-white to near-black, carries
+every surface, every line of text and the one solid action. Selection is grey.
+Periwinkle is not a brand coat; it is a signal, and it appears only where
+something is happening: a podcast syncing, the progress line, an episode on its
+way, the keyboard focus. A still screen is almost entirely black, white and
+grey, so the moment periwinkle shows up, it means work is in flight.
 
-Every screen is MyGo's `ui` package. Web pages, such as Dashboard flows, open in
-the user's browser. Keep the operating system's window chrome, menus, status
-item, light/dark appearance and Reduce Motion setting; do not imitate a browser
-page inside the window.
+This world replaces the earlier projection of the web Dashboard into a window
+(inset white cards, 44-DIP controls, periwinkle actions and purple selection).
+The desktop now owns its own world. It keeps only the brand's pinned
+constraints from the monorepo's [root DESIGN.md](../../../../DESIGN.md): the
+operating system's UI font and nothing else, the unchanged Listenbox app icon
+(white mark on its black tile), and periwinkle as the single accent. Everything
+else here (scale, shape, density, depth) belongs to the desktop, and this file
+is normative for it.
 
-## Color
+Density is desktop density: 13-DIP system type, 28-DIP controls, 6-DIP
+corners, hairlines instead of cards. The content sits flat on the pane; the
+hierarchy comes from type weight, rules and position, not containers.
 
-The root's Desktop surface: a white window, white panels (the sidebar, the
-sync panel, notices and popovers), periwinkle primary actions with white text,
-graphite and slate text, `line` hairlines. Map those roles onto the MyGo
-theme, each with its light and ink value: background, sheet, rail, control,
-fg, fg-soft, edge, line, selected, action, focus, danger and success.
-Dark appearance swaps to the root's ink tone set (ink window, ink-raised
-panels, snow text); it is never a translucent overlay on the light theme.
-The desktop speaks the Dashboard's language. The sidebar is an inset white
-panel (28-DIP corners, a `line` hairline, soft shadow, a 10-DIP margin) with
-no visible divider; the sync status and the episode list are white 28-DIP
-cards on the white window, each lifted by its hairline and the soft shadow.
-Warm paper is never the window; it fills wells only: fields, quiet controls,
-skeletons and empty tracks. Periwinkle marks primary actions, focus, progress and paid plan
-badges; the selected podcast is mist with its title in deep periwinkle, as the
-Dashboard's current nav item (on ink: #1f2235 with light periwinkle). Quiet
-actions are white with a 12% hairline, fields are paper recesses, and the
-Manage podcast handoff leads with the real Listenbox app icon (the white mark
-on its black tile), never the bare mark.
+**Key Characteristics:**
+- One neutral scale in two appearances; dark mode is the same steps turned over onto ink.
+- Periwinkle only for activity: the dot, the progress line, the focus ring, selected-text tint.
+- One solid near-black primary per screen; everything else is a hairline ghost or a quiet text button.
+- Grey selection, never the accent.
+- Flat content on hairlines; one shadow, only for what floats over the window.
+- Hidden title bar: the sidebar and the content run up under the window controls.
 
-Contrast follows the root: text and placeholders at least 4.5:1, control edges
-and focus indicators at least 3:1 against what they sit on. `line` is too faint
-to bound a control, so controls take `edge` (pewter on white, snow-faint on
-ink). The root's danger is 4.0:1 on paper wells, so it edges failures while their
-text darkens it 20% toward graphite. Measure the composed native result,
-including hover, pressed, selected and focus states.
+## Colors
 
-## Type
+An untinted grey ramp with a single periwinkle signal and two state hues.
 
-Use the operating system font, with the root ramp in points: page titles,
-region titles, body and controls, labels, buttons and support text. Hierarchy
-comes from size and weight; headings take the root's heavy-and-tight voice
-(700, -0.03em; -0.02em for region titles), labels and actions 600. No eyebrow
-labels and no extra fonts. Tabular
-numerals for durations, counts and byte totals.
+### Primary
+- **Signal Periwinkle** (periwinkle): the activity color in the light appearance. The syncing dot in a podcast row and beside an in-progress episode's state, the 2-DIP progress fill, the focus ring, and selected text at 20% alpha. Nothing else takes it.
+- **Signal Periwinkle on Ink** (periwinkle-on-ink): the same role in the dark appearance, lightened so it reads on ink; selected text takes it at 32% alpha.
 
-User content (podcast and episode titles, team names, YouTube reasons) arrives
-in any script. The window keeps the app language's direction. Within it, user
-content starts at the interface's start edge and each paragraph reads in the
-direction of its first strong character, so mixed-script lists keep one edge.
+### Neutral (light appearance)
+- **White** (white): the content pane, popovers, ghost buttons, the primary action's label.
+- **Sidebar Mist** (neutral-50): the sidebar.
+- **Hover Grey** (neutral-100): pointer hover on rows, menu items and ghost or quiet buttons.
+- **Well Grey** (neutral-150): wells (the search and text fields, the progress track, paid plan badges, missing artwork, the artwork's radial ground) and the hairlines between episode rows.
+- **Selection Grey** (neutral-200): the selected podcast row and pressed controls; also the sidebar's one edge and the footer rule.
+- **Control Edge** (neutral-250): ghost control and popover hairlines, the facts strip's rules and the column-header rule.
+- **Faint Graphite** (neutral-500): tertiary text (column headers, group labels, fact labels, details, placeholders); 4.7:1 on white.
+- **Soft Graphite** (neutral-600): secondary text (podcast status lines, episode states, quiet buttons, badge text).
+- **Pressed Graphite** (neutral-700): the primary action's hover.
+- **Near-Black** (neutral-900): text and the primary action.
 
-## Shape, space and depth
+### Neutral (dark appearance)
+- **Ink** (ink-900): the content pane, and the primary action's label.
+- **Ink Sidebar** (ink-850): the sidebar.
+- **Ink Sheet** (ink-800): popovers, menus and the quit notice.
+- **Ink Hover** (ink-750): hover, and the hairlines between episode rows.
+- **Ink Well** (ink-700): wells.
+- **Ink Selection** (ink-650): the selected row and the sidebar's edge.
+- **Ink Edge** (ink-600): control and popover hairlines; also the ring that keeps the app icon's black tile from melting into ink.
+- **Ink Faint / Soft / Text** (ink-300, ink-200, ink-50): tertiary, secondary and primary text; ink-50 is also the primary action, ink-100 its hover.
 
-Use the root's radius, spacing and elevation scales, as the Dashboard does: 14
-DIPs for controls, 10 for menu items, 18 for podcast rows and popovers, 22 for
-the quit notice, 28 for the sidebar panel and every content card, and covers
-from 12 to 24 by size. The sidebar is inset 10 DIPs (the frame) with 20 DIPs
-inside; cards take the root's card-pad floor, 24 DIPs, a 24-DIP gap between
-them, and the content pane keeps a 40-DIP margin (the gutter). Every page
-section (sync status, episodes, the import form, each settings group) is a
-card; nothing sits loose on the window but the page title. White cards take a
-`line` hairline and the root's soft shadow; popovers and the quit notice take its float shadow.
-Episode rows are flat, split by `line` hairlines, as the Dashboard's panel
-rows.
+### States
+- **Danger** (danger, danger-on-ink): edges and marks of what failed. As light-appearance text it darkens 20% toward near-black (danger-text) so it reads at 4.5:1 on white and on its own tint; a failure notice is filled with danger at 7% alpha.
+- **OK** (ok, ok-on-ink): what went well.
 
-## Controls
+### Named Rules
+**The Signal Rule.** Periwinkle means something is happening. It marks the activity dot, the progress fill, the focus ring and selected text, and nothing else: never an action, a selection, a badge, a heading or a link.
 
-Use MyGo controls for focus, keyboard activation, disabled, pressed and pointer
-states. Every control (actions, fields and the team switcher) shares one
-shape, the root's md button: 44 DIPs tall, the 14-DIP control radius and a
-20-DIP inline inset (16 for fields), so stacked and side-by-side controls line up and match. No control is
-a capsule; capsules are for badges. Primary actions are the root's accent
-button; the others are its light button (white face, paper on hover) with a
-12% `edge` hairline. Available primary actions carry the root's accent shadow (0 10 24 −12, periwinkle at 90%); a disabled one drops it. Large artwork takes the soft shadow, as on podcast websites. View code
-never sizes or rounds a control itself. Links to the web
-are keyboard-focusable and underline on hover. Controls never move on hover.
-Custom-content buttons carry an explicit accessible label, and icon-only
-buttons add a tooltip.
+**The Grey Selection Rule.** The selected podcast is Selection Grey (ink-650 on dark) with unchanged text. Selection is never purple.
 
-## Evidence
+**The Same Scale Rule.** The dark appearance swaps every role to its ink step; it is never a translucent overlay on the light palette.
 
-[`design.go`](design.go) is the only place values live: the root palette in
-its OKLCH values for both appearances, the type roles in root rems, the radius
-and spacing scales, elevation and component metrics. It applies them to a copy
-of MyGo's theme, as MyGo's styling guide recommends, so built-in widgets follow
-them and the theme still tracks the desktop's contrast and text size. Custom
-looks are built on MyGo's `*Base` widgets, such as `MenuBase` for the team
-switcher. Headless MyGo captures establish layout and interaction in both
-appearances; native chrome and OS accessibility need the running app.
+## Typography
+
+**Font:** the operating system's UI font (San Francisco on macOS, Segoe UI on Windows), with no other family.
+
+**Character:** two weights do the work, 400 and 600, with 500 for controls, column headers and labels. Every role is written at the macOS base of 13 and scales with the platform text size (14 on Windows) and the user's text scale.
+
+### Hierarchy
+- **Podcast title** (600, 26, -0.025em): the selected podcast's name; wraps to two lines.
+- **Screen title** (600, 22, -0.02em): Import, Settings, sign-in and empty screens.
+- **Figure** (600, 16, -0.01em, tabular): a fact's value in the facts strip.
+- **Heading** (600, 13): Episodes, the sync sentence, settings groups.
+- **Row title** (600, 13): podcast titles in the sidebar and the team switcher.
+- **Body** (400, 13): episode titles, descriptions, menu items.
+- **Control** (500, 13): buttons and the team switcher.
+- **Small** (400, 12): status lines, details, episode states.
+- **Column** (500, 12): column headers, episode group labels, fact labels, menu headings.
+- **Badge** (600, 11) and **badge detail** (700, 10, +0.02em): plan badges and Video 4K's "4K".
+
+### Named Rules
+**The Tabular Rule.** Counts, dates, times, durations, byte totals and version numbers set tabular figures, so columns and changing counters do not jitter.
+
+**The Start Edge Rule.** User content (podcast and episode titles, team names, YouTube reasons) arrives in any script. It keeps the interface's start edge, and each paragraph reads in the direction of its first strong character, so a list mixing Hebrew and Latin titles keeps one edge.
+
+## Layout
+
+The window opens at 1080 × 760 DIPs (minimum 840 × 600) with a hidden title bar. Two panes run to the window's top: a resizable sidebar (264 DIPs, 240 to 420, always leaving the content at least 400) and the content pane, split by the sidebar's one hairline. The traffic lights sit over the sidebar; each pane keeps a draggable band above its content that clears the window controls by 16 DIPs and moves the window as a title bar would.
+
+**Sidebar**, inset 12: the ghost team switcher, a full-width near-black Import from YouTube action (label at the start, plus at the end), a filled search, then the podcast list (rows padded 8, a 30-DIP cover, title over status, 1 DIP between rows), and a footer of Reload (icon-only) and Settings (quiet) above a hairline.
+
+**Content**, inset 32: a 104-DIP cover on its radial ground beside the podcast title and two content-width handoff actions; then a 24-DIP gap to the facts strip; then 28 DIPs to the sync sentence; then 28 to Episodes. Readable text caps at 520 DIPs, forms at 560.
+
+**Spacing scale:** 4, 8, 12, 16, 24, 32 (xs to xxl), from the theme's spacing unit.
+
+## Elevation & Depth
+
+Flat by default. The window, sidebar, facts strip, sync sentence and episode table carry no shadow; structure comes from hairlines and the sidebar's slightly darker ground. Large artwork sits on a soft radial ground of Well Grey fading to clear, reaching 68 DIPs to the sides and 38 above and below; that is a ground, not a shadow.
+
+### Shadow Vocabulary
+- **Float** (`0 12px 32px -8px`, black at 16% light, 50% dark, with a 1-DIP edge hairline on a sheet fill): popovers, menus and the quit notice. It is the only shadow.
+
+### Named Rules
+**The One Shadow Rule.** Only what floats over the window casts a shadow, and it is always the Float shadow. Controls, cards, rows and artwork never do.
+
+## Shapes
+
+Small corners stepped by size: 6 DIPs for every control, row and menu item and small covers; 4 for badges (3 for the 4K chip); 8 for inline notices; 10 for popovers and large covers; 12 for the quit notice; 1 for the progress line. The activity dot is a 6-DIP circle. The app icon's tile keeps its own corner (22% of its size). No control is a capsule.
+
+## Components
+
+### Buttons
+- **Shape:** 28 DIPs tall, 6-DIP corners, 12-DIP sides; every control shares this shape and view code never sizes or rounds one itself. Icon-only buttons are 28-DIP squares with a 16-DIP icon, an accessible label and a tooltip.
+- **Primary:** solid near-black with a white label (on ink: ink-50 with an ink label), hover one step lighter. A screen has one: Import from YouTube, Sign in, Choose a plan. A disabled primary dims; there is no glow or accent shadow.
+- **Ghost:** the window's face, a Control Edge hairline, text color; hover fills grey. Pause, Retry imports, the team switcher.
+- **Quiet:** borderless, Soft Graphite text, grey on hover. The sidebar footer.
+- **Handoff:** a ghost action that leaves the app, led by its destination's 14-DIP mark: the Listenbox app icon unchanged (ringed by Ink Edge on dark), YouTube's red play mark. Manage podcast comes first.
+- **Focus:** a periwinkle ring offset 2 DIPs. Controls never move on hover.
+
+### Inputs / Fields
+- **Style:** a well: Well Grey fill, no border, 6-DIP corners, 10-DIP sides, 28 tall.
+- **Focus:** the periwinkle focus ring.
+
+### Navigation (sidebar library)
+- Podcast rows: 30-DIP cover, 13/600 title, 12/400 status line. Hover is Hover Grey, selected is Selection Grey.
+- Status line: "N episodes" in Soft Graphite; "Syncing · 3 of 8" led by the periwinkle dot; "N not imported" in danger text; "Paused" and "Publishing to YouTube" in Faint Graphite.
+- Option + Up/Down (Alt elsewhere) moves through the visible podcasts.
+
+### Team switcher menu
+A ghost trigger with the team name and plan badge. The panel floats (280 DIPs wide, 10-DIP corners, Float shadow): All teams first when there is more than one, each team with its badge and a check, 28-DIP items highlighted grey (Log out highlights in a danger tint), separators in the row-hairline grey, headings in the column role. The list scrolls after seven items.
+
+### Plan badge
+18 DIPs tall, 4-DIP corners, 11/600. Paid plans sit on a well in Soft Graphite; Free is a Control Edge hairline in Faint Graphite. Video 4K sets "4K" in a 10/700 chip filled with its text color at 20%. Badges stay neutral, never periwinkle.
+
+### Facts strip (signature)
+Four equal labelled cells (Episodes, Format, Latest, Checked) between top and bottom Control Edge rules, with vertical hairlines between cells. Each cell is a 12/500 Faint Graphite label over a 16/600 tabular figure, padded 12 by 16; the first cell is flush with the content's edge.
+
+### Sync sentence (signature)
+One 13/600 sentence of sync status with a 12/400 Faint Graphite detail under it and its action (Pause, Resume, Sync now) at the end, flat on the pane. While a sync runs, a 2-DIP periwinkle progress line on a well track spans the width beneath it; it slides when the total is not known yet. When idle, the sentence says what happens next, not when YouTube was last checked; the facts strip already says that.
+
+### Episode table (signature)
+A flat table under the Episodes heading: Title (growing), Released (128 DIPs), Duration (72, end-aligned, tabular), 16-DIP gaps, sentence-case 12/500 column headers above a Control Edge rule. Rows are 13/400 titles padded 10 vertically, ruled from the row above in the row-hairline grey. When more than one group exists, rows group under 12/500 Faint Graphite labels in this order: **In progress**, **Not imported**, **Imported**. A recording on its way shows its state in the Released column (Uploading · 63%, Preparing, Queued) in Soft Graphite; moving states lead with the periwinkle dot. The Not imported filter and Retry imports appear only while failed or skipped items exist.
+
+### Notices
+An inline failure notice is a danger-tinted fill (7%) with 8-DIP corners and danger text, above the form it concerns. The quit notice is a centered, nonblocking floating sheet (12-DIP corners, 280 wide, Float shadow) that never dims the window.
+
+## Do's and Don'ts
+
+### Do:
+- **Do** build every screen in MyGo's native `ui` package and open web flows (the Dashboard, YouTube) in the user's browser.
+- **Do** take every color, size, radius, metric and shadow from `design.go`; view code styles only with its palette, type roles, metrics and component helpers.
+- **Do** keep text and placeholders at 4.5:1 or more and the focus ring at 3:1 or more against what they sit on, in both appearances and in hover, pressed, selected and focus states.
+- **Do** follow the system light/dark appearance with the full ink palette.
+- **Do** keep user content on the interface's start edge for mixed scripts and right-to-left titles.
+- **Do** show the periwinkle dot beside a moving episode's state and a syncing podcast's status, and nowhere else.
+- **Do** keep one solid near-black primary per screen and make every other action a ghost or quiet button.
+
+### Don't:
+- **Don't** render any screen in a webview or imitate a browser page inside the window.
+- **Don't** use periwinkle for actions, selection, badges, headings or fills; it is reserved for activity and focus.
+- **Don't** select in purple; selection is grey.
+- **Don't** wrap sections in cards; the sync sentence, facts and episodes sit flat on the pane on hairlines.
+- **Don't** add a shadow to anything that does not float over the window, and don't use any shadow but Float.
+- **Don't** use a typeface other than the system UI font, or change the Listenbox app icon.
+- **Don't** make controls taller than 28 DIPs, round them past 6, or turn them into capsules.

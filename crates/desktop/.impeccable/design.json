@@ -1,0 +1,663 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-10T00:00:00Z",
+  "title": "Design System: Listenbox Desktop",
+  "extensions": {
+    "colorMeta": {
+      "periwinkle": {
+        "role": "primary",
+        "displayName": "Signal Periwinkle",
+        "canonical": "#5165ee",
+        "tonalRamp": [
+          "#1a2170",
+          "#26319e",
+          "#3445cc",
+          "#5165ee",
+          "#7383f3",
+          "#97a3f7",
+          "#bcc4fa",
+          "#e1e5fd"
+        ]
+      },
+      "periwinkle-on-ink": {
+        "role": "primary",
+        "displayName": "Signal Periwinkle on Ink",
+        "canonical": "#8f9cff",
+        "tonalRamp": [
+          "#26319e",
+          "#3445cc",
+          "#5165ee",
+          "#6f80f8",
+          "#8f9cff",
+          "#a9b3ff",
+          "#c6ccff",
+          "#e3e6ff"
+        ]
+      },
+      "white": {
+        "role": "neutral",
+        "displayName": "White",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "#171717",
+          "#333333",
+          "#525252",
+          "#737373",
+          "#e5e5e5",
+          "#ebebeb",
+          "#efefef",
+          "#fafafa"
+        ]
+      },
+      "neutral-50": {
+        "role": "neutral",
+        "displayName": "Sidebar Mist",
+        "canonical": "#fafafa",
+        "tonalRamp": [
+          "#171717",
+          "#333333",
+          "#525252",
+          "#737373",
+          "#e5e5e5",
+          "#ebebeb",
+          "#efefef",
+          "#fafafa"
+        ]
+      },
+      "neutral-100": {
+        "role": "neutral",
+        "displayName": "Hover Grey",
+        "canonical": "#f4f4f4",
+        "tonalRamp": [
+          "#171717",
+          "#333333",
+          "#525252",
+          "#737373",
+          "#e5e5e5",
+          "#ebebeb",
+          "#efefef",
+          "#fafafa"
+        ]
+      },
+      "neutral-150": {
+        "role": "neutral",
+        "displayName": "Well Grey",
+        "canonical": "#efefef",
+        "tonalRamp": [
+          "#171717",
+          "#333333",
+          "#525252",
+          "#737373",
+          "#e5e5e5",
+          "#ebebeb",
+          "#efefef",
+          "#fafafa"
+        ]
+      },
+      "neutral-200": {
+        "role": "neutral",
+        "displayName": "Selection Grey",
+        "canonical": "#ebebeb",
+        "tonalRamp": [
+          "#171717",
+          "#333333",
+          "#525252",
+          "#737373",
+          "#e5e5e5",
+          "#ebebeb",
+          "#efefef",
+          "#fafafa"
+        ]
+      },
+      "neutral-250": {
+        "role": "neutral",
+        "displayName": "Control Edge",
+        "canonical": "#e5e5e5",
+        "tonalRamp": [
+          "#171717",
+          "#333333",
+          "#525252",
+          "#737373",
+          "#e5e5e5",
+          "#ebebeb",
+          "#efefef",
+          "#fafafa"
+        ]
+      },
+      "neutral-500": {
+        "role": "neutral",
+        "displayName": "Faint Graphite",
+        "canonical": "#737373",
+        "tonalRamp": [
+          "#171717",
+          "#333333",
+          "#525252",
+          "#737373",
+          "#e5e5e5",
+          "#ebebeb",
+          "#efefef",
+          "#fafafa"
+        ]
+      },
+      "neutral-600": {
+        "role": "neutral",
+        "displayName": "Soft Graphite",
+        "canonical": "#525252",
+        "tonalRamp": [
+          "#171717",
+          "#333333",
+          "#525252",
+          "#737373",
+          "#e5e5e5",
+          "#ebebeb",
+          "#efefef",
+          "#fafafa"
+        ]
+      },
+      "neutral-700": {
+        "role": "neutral",
+        "displayName": "Pressed Graphite",
+        "canonical": "#333333",
+        "tonalRamp": [
+          "#171717",
+          "#333333",
+          "#525252",
+          "#737373",
+          "#e5e5e5",
+          "#ebebeb",
+          "#efefef",
+          "#fafafa"
+        ]
+      },
+      "neutral-900": {
+        "role": "neutral",
+        "displayName": "Near-Black",
+        "canonical": "#171717",
+        "tonalRamp": [
+          "#171717",
+          "#333333",
+          "#525252",
+          "#737373",
+          "#e5e5e5",
+          "#ebebeb",
+          "#efefef",
+          "#fafafa"
+        ]
+      },
+      "ink-900": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#111111",
+        "tonalRamp": [
+          "#111111",
+          "#1c1c1c",
+          "#242424",
+          "#2f2f2f",
+          "#8a8a8a",
+          "#a3a3a3",
+          "#d4d4d4",
+          "#ededed"
+        ]
+      },
+      "ink-850": {
+        "role": "neutral",
+        "displayName": "Ink Sidebar",
+        "canonical": "#181818",
+        "tonalRamp": [
+          "#111111",
+          "#1c1c1c",
+          "#242424",
+          "#2f2f2f",
+          "#8a8a8a",
+          "#a3a3a3",
+          "#d4d4d4",
+          "#ededed"
+        ]
+      },
+      "ink-800": {
+        "role": "neutral",
+        "displayName": "Ink Sheet",
+        "canonical": "#1c1c1c",
+        "tonalRamp": [
+          "#111111",
+          "#1c1c1c",
+          "#242424",
+          "#2f2f2f",
+          "#8a8a8a",
+          "#a3a3a3",
+          "#d4d4d4",
+          "#ededed"
+        ]
+      },
+      "ink-750": {
+        "role": "neutral",
+        "displayName": "Ink Hover",
+        "canonical": "#202020",
+        "tonalRamp": [
+          "#111111",
+          "#1c1c1c",
+          "#242424",
+          "#2f2f2f",
+          "#8a8a8a",
+          "#a3a3a3",
+          "#d4d4d4",
+          "#ededed"
+        ]
+      },
+      "ink-700": {
+        "role": "neutral",
+        "displayName": "Ink Well",
+        "canonical": "#242424",
+        "tonalRamp": [
+          "#111111",
+          "#1c1c1c",
+          "#242424",
+          "#2f2f2f",
+          "#8a8a8a",
+          "#a3a3a3",
+          "#d4d4d4",
+          "#ededed"
+        ]
+      },
+      "ink-650": {
+        "role": "neutral",
+        "displayName": "Ink Selection",
+        "canonical": "#2a2a2a",
+        "tonalRamp": [
+          "#111111",
+          "#1c1c1c",
+          "#242424",
+          "#2f2f2f",
+          "#8a8a8a",
+          "#a3a3a3",
+          "#d4d4d4",
+          "#ededed"
+        ]
+      },
+      "ink-600": {
+        "role": "neutral",
+        "displayName": "Ink Edge",
+        "canonical": "#2f2f2f",
+        "tonalRamp": [
+          "#111111",
+          "#1c1c1c",
+          "#242424",
+          "#2f2f2f",
+          "#8a8a8a",
+          "#a3a3a3",
+          "#d4d4d4",
+          "#ededed"
+        ]
+      },
+      "ink-300": {
+        "role": "neutral",
+        "displayName": "Ink Faint",
+        "canonical": "#8a8a8a",
+        "tonalRamp": [
+          "#111111",
+          "#1c1c1c",
+          "#242424",
+          "#2f2f2f",
+          "#8a8a8a",
+          "#a3a3a3",
+          "#d4d4d4",
+          "#ededed"
+        ]
+      },
+      "ink-200": {
+        "role": "neutral",
+        "displayName": "Ink Soft",
+        "canonical": "#a3a3a3",
+        "tonalRamp": [
+          "#111111",
+          "#1c1c1c",
+          "#242424",
+          "#2f2f2f",
+          "#8a8a8a",
+          "#a3a3a3",
+          "#d4d4d4",
+          "#ededed"
+        ]
+      },
+      "ink-100": {
+        "role": "neutral",
+        "displayName": "Ink Pressed",
+        "canonical": "#d4d4d4",
+        "tonalRamp": [
+          "#111111",
+          "#1c1c1c",
+          "#242424",
+          "#2f2f2f",
+          "#8a8a8a",
+          "#a3a3a3",
+          "#d4d4d4",
+          "#ededed"
+        ]
+      },
+      "ink-50": {
+        "role": "neutral",
+        "displayName": "Ink Text",
+        "canonical": "#ededed",
+        "tonalRamp": [
+          "#111111",
+          "#1c1c1c",
+          "#242424",
+          "#2f2f2f",
+          "#8a8a8a",
+          "#a3a3a3",
+          "#d4d4d4",
+          "#ededed"
+        ]
+      },
+      "danger": {
+        "role": "danger",
+        "displayName": "Danger",
+        "canonical": "#d4483f",
+        "tonalRamp": [
+          "#4a1714",
+          "#76231e",
+          "#ae3e37",
+          "#d4483f",
+          "#df6f68",
+          "#e99791",
+          "#f2bfbb",
+          "#fbe7e5"
+        ]
+      },
+      "danger-text": {
+        "role": "danger",
+        "displayName": "Danger Text",
+        "canonical": "#ae3e37",
+        "tonalRamp": [
+          "#4a1714",
+          "#76231e",
+          "#ae3e37",
+          "#d4483f",
+          "#df6f68",
+          "#e99791",
+          "#f2bfbb",
+          "#fbe7e5"
+        ]
+      },
+      "danger-on-ink": {
+        "role": "danger",
+        "displayName": "Danger on Ink",
+        "canonical": "#ff8a80",
+        "tonalRamp": [
+          "#5c1f1a",
+          "#8f2f28",
+          "#c4463d",
+          "#f06a60",
+          "#ff8a80",
+          "#ffa9a1",
+          "#ffc8c3",
+          "#ffe6e4"
+        ]
+      },
+      "ok": {
+        "role": "success",
+        "displayName": "OK",
+        "canonical": "#377d40",
+        "tonalRamp": [
+          "#132b16",
+          "#1f4623",
+          "#2b6232",
+          "#377d40",
+          "#559a5e",
+          "#7db884",
+          "#a9d3ad",
+          "#d6ecd8"
+        ]
+      },
+      "ok-on-ink": {
+        "role": "success",
+        "displayName": "OK on Ink",
+        "canonical": "#7fd08a",
+        "tonalRamp": [
+          "#1f4623",
+          "#2b6232",
+          "#3f8a48",
+          "#5fb06a",
+          "#7fd08a",
+          "#9cdca5",
+          "#bde8c2",
+          "#def4e1"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "podcast-title": {
+        "displayName": "Podcast title",
+        "purpose": "The selected podcast's name; wraps to two lines."
+      },
+      "screen-title": {
+        "displayName": "Screen title",
+        "purpose": "Import, Settings, sign-in and empty screens."
+      },
+      "figure": {
+        "displayName": "Figure",
+        "purpose": "A fact's value in the facts strip; tabular figures."
+      },
+      "heading": {
+        "displayName": "Heading",
+        "purpose": "Episodes, the sync sentence, settings groups."
+      },
+      "row-title": {
+        "displayName": "Row title",
+        "purpose": "Podcast titles in the sidebar and the team switcher."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Episode titles, descriptions, menu items."
+      },
+      "control": {
+        "displayName": "Control",
+        "purpose": "Buttons and the team switcher."
+      },
+      "small": {
+        "displayName": "Small",
+        "purpose": "Status lines, details, episode states."
+      },
+      "column": {
+        "displayName": "Column",
+        "purpose": "Column headers, episode group labels, fact labels, menu headings."
+      },
+      "badge": {
+        "displayName": "Badge",
+        "purpose": "Plan badges."
+      },
+      "badge-detail": {
+        "displayName": "Badge detail",
+        "purpose": "Video 4K's resolution chip."
+      }
+    },
+    "shadows": [
+      {
+        "name": "float",
+        "value": "0 12px 32px -8px rgba(0,0,0,0.16)",
+        "purpose": "Popovers, menus and the quit notice in the light appearance, over a 1px edge hairline; the only shadow."
+      },
+      {
+        "name": "float-dark",
+        "value": "0 12px 32px -8px rgba(0,0,0,0.5)",
+        "purpose": "The same float in the dark appearance."
+      }
+    ],
+    "motion": [
+      {
+        "name": "progress-indeterminate",
+        "value": "MyGo Progress with a negative ratio",
+        "purpose": "The progress line slides while a sync's total is not known yet."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "window-minimum",
+        "value": "840px x 600px"
+      },
+      {
+        "name": "window-default",
+        "value": "1080px x 760px"
+      },
+      {
+        "name": "sidebar",
+        "value": "264px default, 240px-420px, content keeps at least 400px"
+      }
+    ],
+    "appearanceDerived": {
+      "light": {
+        "text-selection": "#5165ee33",
+        "danger-well": "#d4483f12",
+        "focus-ring": "#5165ee, offset 2px"
+      },
+      "dark": {
+        "text-selection": "#8f9cff52",
+        "danger-well": "#ff8a8012",
+        "focus-ring": "#8f9cff, offset 2px",
+        "app-icon-ring": "#2f2f2f"
+      }
+    },
+    "pinnedFromRoot": [
+      "System UI font only",
+      "Listenbox app icon unchanged",
+      "Periwinkle #5165ee as the single accent"
+    ],
+    "source": "../design.go"
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one solid near-black action of a screen, such as Import from YouTube.",
+      "html": "<button class=\"ds-btn-primary\"><span>Import from YouTube</span><svg width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\"><path d=\"M8 3v10M3 8h10\"/></svg></button>",
+      "css": ".ds-btn-primary { display:flex; align-items:center; justify-content:space-between; gap:8px; width:240px; height:28px; padding:0 12px; border:0; border-radius:6px; background:#171717; color:#fff; font:500 13px/1 system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; cursor:pointer; } .ds-btn-primary:hover { background:#333333; } .ds-btn-primary:focus-visible { outline:2px solid #5165ee; outline-offset:2px; }"
+    },
+    {
+      "name": "Ghost Button",
+      "kind": "button",
+      "refersTo": "button-ghost",
+      "description": "Every secondary action: Pause, Retry imports, the handoffs.",
+      "html": "<button class=\"ds-btn-ghost\">Pause</button>",
+      "css": ".ds-btn-ghost { height:28px; padding:0 12px; border:1px solid #e5e5e5; border-radius:6px; background:#fff; color:#171717; font:500 13px/1 system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; cursor:pointer; } .ds-btn-ghost:hover { background:#f4f4f4; } .ds-btn-ghost:active { background:#ebebeb; } .ds-btn-ghost:focus-visible { outline:2px solid #5165ee; outline-offset:2px; }"
+    },
+    {
+      "name": "Quiet Button",
+      "kind": "button",
+      "refersTo": "button-quiet",
+      "description": "Borderless text action, as in the sidebar footer.",
+      "html": "<button class=\"ds-btn-quiet\">Settings</button>",
+      "css": ".ds-btn-quiet { height:28px; padding:0 12px; border:0; border-radius:6px; background:transparent; color:#525252; font:500 13px/1 system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; cursor:pointer; } .ds-btn-quiet:hover { background:#f4f4f4; } .ds-btn-quiet:focus-visible { outline:2px solid #5165ee; outline-offset:2px; }"
+    },
+    {
+      "name": "Search Field",
+      "kind": "input",
+      "refersTo": "field",
+      "description": "A filled well, borderless until focused.",
+      "html": "<input class=\"ds-field\" placeholder=\"Find a podcast\">",
+      "css": ".ds-field { width:240px; height:28px; padding:0 10px; border:0; border-radius:6px; background:#efefef; color:#171717; font:400 13px/1 system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; } .ds-field::placeholder { color:#737373; } .ds-field:focus-visible { outline:2px solid #5165ee; outline-offset:2px; }"
+    },
+    {
+      "name": "Podcast Row",
+      "kind": "nav",
+      "refersTo": "podcast-row",
+      "description": "Sidebar library row: cover, title, status; grey when selected, periwinkle dot while syncing.",
+      "html": "<div class=\"ds-rail\"><div class=\"ds-row ds-row-on\"><span class=\"ds-cover\"></span><span class=\"ds-stack\"><b>Tim Ventura Interviews</b><small><i class=\"ds-dot\"></i>Syncing · 3 of 8</small></span></div><div class=\"ds-row\"><span class=\"ds-cover\"></span><span class=\"ds-stack\"><b>Married to the Market</b><small>71 episodes</small></span></div><div class=\"ds-row\"><span class=\"ds-cover\"></span><span class=\"ds-stack\"><b>Teach to Reach</b><small class=\"ds-bad\">2 not imported</small></span></div></div>",
+      "css": ".ds-rail { width:240px; padding:12px; background:#fafafa; font-family:system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; display:flex; flex-direction:column; gap:1px; } .ds-row { display:flex; align-items:center; gap:12px; padding:8px; border-radius:6px; cursor:pointer; } .ds-row:hover { background:#f4f4f4; } .ds-row-on, .ds-row-on:hover { background:#ebebeb; } .ds-cover { width:30px; height:30px; border-radius:6px; background:#efefef; flex:none; } .ds-stack { display:flex; flex-direction:column; gap:2px; min-width:0; } .ds-stack b { font-size:13px; font-weight:600; color:#171717; } .ds-stack small { font-size:12px; color:#525252; display:flex; align-items:center; gap:6px; font-variant-numeric:tabular-nums; } .ds-dot { width:6px; height:6px; border-radius:50%; background:#5165ee; } .ds-stack .ds-bad { color:#ae3e37; }"
+    },
+    {
+      "name": "Plan Badge",
+      "kind": "chip",
+      "refersTo": "plan-badge",
+      "description": "Neutral plan tag: a well for paid plans, a hairline for Free.",
+      "html": "<span class=\"ds-badge\">Audio</span> <span class=\"ds-badge\">Video<em>4K</em></span> <span class=\"ds-badge ds-badge-free\">Free</span>",
+      "css": ".ds-badge { display:inline-flex; align-items:center; gap:4px; height:18px; padding:0 6px; border-radius:4px; background:#efefef; color:#525252; font:600 11px/1 system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; } .ds-badge em { font-style:normal; font-size:10px; font-weight:700; letter-spacing:0.02em; padding:2px 3px; border-radius:3px; background:rgba(82,82,82,0.2); } .ds-badge-free { background:transparent; border:1px solid #e5e5e5; color:#737373; }"
+    },
+    {
+      "name": "Facts Strip",
+      "kind": "custom",
+      "refersTo": "",
+      "description": "Four equal labelled cells between hairline rules.",
+      "html": "<div class=\"ds-facts\"><div><span>Episodes</span><b>520</b></div><div><span>Format</span><b>Audio</b></div><div><span>Latest</span><b>Dec 10</b></div><div><span>Checked</span><b>14:02</b></div></div>",
+      "css": ".ds-facts { display:flex; width:640px; border-top:1px solid #e5e5e5; border-bottom:1px solid #e5e5e5; font-family:system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; } .ds-facts > div { flex:1; display:flex; flex-direction:column; gap:2px; padding:12px 16px; border-left:1px solid #e5e5e5; } .ds-facts > div:first-child { padding-left:0; border-left:0; } .ds-facts span { font-size:12px; font-weight:500; color:#737373; } .ds-facts b { font-size:16px; font-weight:600; letter-spacing:-0.01em; color:#171717; font-variant-numeric:tabular-nums; }"
+    },
+    {
+      "name": "Sync Sentence",
+      "kind": "custom",
+      "refersTo": "progress-line",
+      "description": "One sentence of sync status, its action, and the 2-DIP periwinkle progress line.",
+      "html": "<div class=\"ds-sync\"><div class=\"ds-sync-row\"><div><b>Syncing with YouTube</b><small>3 of 8 imported · 263.0 / 411.0 MB sent</small></div><button>Pause</button></div><div class=\"ds-track\"><i></i></div></div>",
+      "css": ".ds-sync { width:640px; font-family:system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; display:flex; flex-direction:column; gap:12px; } .ds-sync-row { display:flex; align-items:center; justify-content:space-between; gap:16px; } .ds-sync-row div { display:flex; flex-direction:column; gap:2px; } .ds-sync b { font-size:13px; font-weight:600; color:#171717; } .ds-sync small { font-size:12px; color:#737373; font-variant-numeric:tabular-nums; } .ds-sync button { height:28px; padding:0 12px; border:1px solid #e5e5e5; border-radius:6px; background:#fff; color:#171717; font:500 13px/1 system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; cursor:pointer; } .ds-sync button:hover { background:#f4f4f4; } .ds-sync button:focus-visible { outline:2px solid #5165ee; outline-offset:2px; } .ds-track { height:2px; border-radius:1px; background:#efefef; overflow:hidden; } .ds-track i { display:block; width:37.5%; height:100%; background:#5165ee; }"
+    },
+    {
+      "name": "Episode Table",
+      "kind": "custom",
+      "refersTo": "episode-row",
+      "description": "Grouped flat table (In progress, Not imported, Imported); states live in the Released column.",
+      "html": "<div class=\"ds-eps\"><div class=\"ds-eh\"><span>Title</span><span>Released</span><span>Duration</span></div><div class=\"ds-eg\">In progress</div><div class=\"ds-er\"><span>Mitochondrial Transplants</span><span class=\"ds-state\"><i class=\"ds-dot\"></i>Uploading · 63%</span><span>48:37</span></div><div class=\"ds-er ds-ruled\"><span>Queued one</span><span class=\"ds-state\">Queued</span><span>50:00</span></div><div class=\"ds-eg\">Imported</div><div class=\"ds-er\"><span>Can a Quantum Computer Decode an Alien Signal?</span><span>Dec 6, 2026</span><span>59:34</span></div></div>",
+      "css": ".ds-eps { width:640px; font-family:system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; } .ds-eh, .ds-er { display:grid; grid-template-columns:1fr 128px 72px; gap:16px; align-items:center; } .ds-eh { padding:12px 0 8px; border-bottom:1px solid #e5e5e5; font-size:12px; font-weight:500; color:#737373; } .ds-eh span:last-child, .ds-er span:last-child { text-align:end; } .ds-er span:not(:first-child) { font-variant-numeric:tabular-nums; } .ds-eg { padding:16px 0 4px; font-size:12px; font-weight:500; color:#737373; } .ds-er { padding:10px 0; font-size:13px; color:#171717; } .ds-ruled { border-top:1px solid #efefef; } .ds-state { font-size:12px; color:#525252; display:flex; align-items:center; gap:6px; } .ds-dot { width:6px; height:6px; border-radius:50%; background:#5165ee; flex:none; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Monochrome Instrument",
+    "overview": "The desktop app is a quiet native instrument for watching YouTube imports land on Listenbox. One untinted neutral scale, near-white to near-black, carries every surface, every line of text and the one solid action. Selection is grey. Periwinkle is not a brand coat; it is a signal, and it appears only where something is happening: a podcast syncing, the progress line, an episode on its way, the keyboard focus. A still screen is almost entirely black, white and grey, so the moment periwinkle shows up, it means work is in flight.\n\nThis world replaces the earlier projection of the web Dashboard into a window (inset white cards, 44-DIP controls, periwinkle actions and purple selection). The desktop now owns its own world. It keeps only the brand's pinned constraints from the monorepo's [root DESIGN.md](../../../../DESIGN.md): the operating system's UI font and nothing else, the unchanged Listenbox app icon (white mark on its black tile), and periwinkle as the single accent. Everything else here (scale, shape, density, depth) belongs to the desktop, and this file is normative for it.\n\nDensity is desktop density: 13-DIP system type, 28-DIP controls, 6-DIP corners, hairlines instead of cards. The content sits flat on the pane; the hierarchy comes from type weight, rules and position, not containers.",
+    "keyCharacteristics": [
+      "One neutral scale in two appearances; dark mode is the same steps turned over onto ink.",
+      "Periwinkle only for activity: the dot, the progress line, the focus ring, selected-text tint.",
+      "One solid near-black primary per screen; everything else is a hairline ghost or a quiet text button.",
+      "Grey selection, never the accent.",
+      "Flat content on hairlines; one shadow, only for what floats over the window.",
+      "Hidden title bar: the sidebar and the content run up under the window controls."
+    ],
+    "rules": [
+      {
+        "name": "The Signal Rule",
+        "body": "Periwinkle means something is happening. It marks the activity dot, the progress fill, the focus ring and selected text, and nothing else: never an action, a selection, a badge, a heading or a link.",
+        "section": "colors"
+      },
+      {
+        "name": "The Grey Selection Rule",
+        "body": "The selected podcast is Selection Grey (ink-650 on dark) with unchanged text. Selection is never purple.",
+        "section": "colors"
+      },
+      {
+        "name": "The Same Scale Rule",
+        "body": "The dark appearance swaps every role to its ink step; it is never a translucent overlay on the light palette.",
+        "section": "colors"
+      },
+      {
+        "name": "The Tabular Rule",
+        "body": "Counts, dates, times, durations, byte totals and version numbers set tabular figures, so columns and changing counters do not jitter.",
+        "section": "typography"
+      },
+      {
+        "name": "The Start Edge Rule",
+        "body": "User content (podcast and episode titles, team names, YouTube reasons) arrives in any script. It keeps the interface's start edge, and each paragraph reads in the direction of its first strong character, so a list mixing Hebrew and Latin titles keeps one edge.",
+        "section": "typography"
+      },
+      {
+        "name": "The One Shadow Rule",
+        "body": "Only what floats over the window casts a shadow, and it is always the Float shadow. Controls, cards, rows and artwork never do.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** build every screen in MyGo's native `ui` package and open web flows (the Dashboard, YouTube) in the user's browser.",
+      "**Do** take every color, size, radius, metric and shadow from `design.go`; view code styles only with its palette, type roles, metrics and component helpers.",
+      "**Do** keep text and placeholders at 4.5:1 or more and the focus ring at 3:1 or more against what they sit on, in both appearances and in hover, pressed, selected and focus states.",
+      "**Do** follow the system light/dark appearance with the full ink palette.",
+      "**Do** keep user content on the interface's start edge for mixed scripts and right-to-left titles.",
+      "**Do** show the periwinkle dot beside a moving episode's state and a syncing podcast's status, and nowhere else.",
+      "**Do** keep one solid near-black primary per screen and make every other action a ghost or quiet button."
+    ],
+    "donts": [
+      "**Don't** render any screen in a webview or imitate a browser page inside the window.",
+      "**Don't** use periwinkle for actions, selection, badges, headings or fills; it is reserved for activity and focus.",
+      "**Don't** select in purple; selection is grey.",
+      "**Don't** wrap sections in cards; the sync sentence, facts and episodes sit flat on the pane on hairlines.",
+      "**Don't** add a shadow to anything that does not float over the window, and don't use any shadow but Float.",
+      "**Don't** use a typeface other than the system UI font, or change the Listenbox app icon.",
+      "**Don't** make controls taller than 28 DIPs, round them past 6, or turn them into capsules."
+    ]
+  }
+}

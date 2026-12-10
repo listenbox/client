@@ -1,128 +1,92 @@
 {
-  "schemaVersion": 1,
-  "title": "Listenbox Desktop Native Projection",
+  "schemaVersion": 2,
+  "title": "Listenbox Desktop Native Theme Map",
+  "note": "The desktop owns its own visual world; it is no longer a projection of the root DESIGN.md. Normative tokens and rules live in the desktop DESIGN.md; values live only in design.go. This file maps the built palette roles onto MyGo's theme.",
   "sourceOfTruth": {
-    "rootDesign": "../../../DESIGN.md",
-    "directionContract": "../../../docs/client-design.md",
-    "surfaceBrief": "surfaces/apps-client-crates-desktop.md",
-    "finishReview": "review/mygo-finish-review.md",
+    "design": "../crates/desktop/DESIGN.md",
+    "sidecar": "../crates/desktop/.impeccable/design.json",
     "nativeTokens": "../crates/desktop/design.go",
-    "nativeWorkspace": "../crates/desktop/workspace.go",
-    "nativePlatform": "../crates/desktop/platform_darwin.go",
-    "nativeLifecycle": "../crates/desktop/quit.go"
+    "surfaceBrief": "surfaces/apps-client-crates-desktop.md",
+    "rootPins": "../../../DESIGN.md (system UI font, unchanged app icon, periwinkle #5165ee as the single accent)"
   },
-  "projection": {
-    "appearance": "system",
-    "layout": {
-      "rail": "240px",
-      "windowDefault": "1080px 760px",
-      "windowMinimum": "840px 600px",
-      "contentPadding": "24px",
-      "controlGap": "12px",
-      "rowGap": "8px",
-      "rowPaddingY": "12px",
-      "themeRadius": "14px (ctl) for every control; 10px menu items, 12px small covers, 18px rows/panels/popovers, 22px quit notice, 24px large covers; capsules only for badges"
-    },
-    "roleMap": {
-      "background": {
-        "light": "#ffffff",
-        "dark": "ink"
-      },
-      "sheet": {
-        "light": "#ffffff",
-        "dark": "ink-raised"
-      },
-      "rail": {
-        "light": "#ffffff",
-        "dark": "ink-raised"
-      },
-      "control": {
-        "light": "paper (button-quiet)",
-        "dark": "ink-tile"
-      },
-      "controlHover": {
-        "light": "paper-deep",
-        "dark": "ink-line"
-      },
-      "fg": {
-        "light": "fg",
-        "dark": "snow"
-      },
-      "fgSoft": {
-        "light": "fg-soft",
-        "dark": "snow-soft"
-      },
-      "edge": {
-        "light": "fg / 0.12",
-        "dark": "snow / 0.12"
-      },
-      "line": {
-        "light": "line",
-        "dark": "ink-line"
-      },
-      "selected": {
-        "light": "mist, title accent-hover",
-        "dark": "#1f2235, title accent-light"
-      },
-      "placeholder": {
-        "light": "paper-deep",
-        "dark": "ink-line"
-      },
-      "track": {
-        "light": "paper-deep",
-        "dark": "ink-line"
-      },
-      "action": {
-        "light": "accent (hover accent-hover, white text)",
-        "dark": "accent (hover accent-hover, white text)"
-      },
-      "focus": {
-        "light": "accent",
-        "dark": "accent-light"
-      },
-      "badge": {
-        "light": "accent / white; Free: mist / accent-hover",
-        "dark": "accent / white; Free: #1f2235 / accent-light"
-      },
-      "danger": {
-        "light": "danger (edges); text danger mixed 20% toward fg",
-        "dark": "danger-on-ink"
-      },
-      "success": {
-        "light": "ok",
-        "dark": "ok-on-ink"
-      },
-      "selection": {
-        "light": "lavender",
-        "dark": "accent-light / 0.32"
-      },
-      "button": {
-        "light": "white",
-        "dark": "ink-raised"
-      }
-    },
-    "primitives": {
-      "action": "primaryButton (ui.PrimaryButton, controlRadius)",
-      "quietAction": "button (ui.Button, controlRadius)",
-      "field": "ui.TextInput",
-      "menu": "ui.MenuBase",
-      "progress": "ui.Progress",
-      "loading": "ui.Spinner"
-    }
+  "appearance": "system (light and dark swap the whole palette)",
+  "window": {
+    "default": "1080x760",
+    "minimum": "840x600",
+    "titleBar": "hidden; panes run under the window controls",
+    "sidebar": "264 default, 240-420, content keeps at least 400"
   },
-  "guardrails": [
-    "Use semantic role mappings rather than local colors.",
-    "Paper window, white panels with the root's soft shadow; hairlines for structure, 3:1 edges for controls.",
-    "Keep one clear action hierarchy in each selected-show state.",
-    "Do not use Mazit UI as a visual reference.",
-    "Treat the DESIGN.md projection drift as recorded evidence, not a new token source.",
-    "Match the Dashboard's component where one exists, such as the team switcher."
-  ],
+  "roles": {
+    "window": { "light": "#ffffff", "dark": "#111111" },
+    "rail": { "light": "#fafafa", "dark": "#181818" },
+    "railEdge": { "light": "#ebebeb", "dark": "#2a2a2a" },
+    "sheet": { "light": "#ffffff", "dark": "#1c1c1c" },
+    "fg": { "light": "#171717", "dark": "#ededed" },
+    "fgSoft": { "light": "#525252", "dark": "#a3a3a3" },
+    "fgFaint": { "light": "#737373", "dark": "#8a8a8a" },
+    "line": { "light": "#efefef", "dark": "#202020" },
+    "edge": { "light": "#e5e5e5", "dark": "#2f2f2f" },
+    "well": { "light": "#efefef", "dark": "#242424" },
+    "hover": { "light": "#f4f4f4", "dark": "#202020" },
+    "selected": { "light": "#ebebeb", "dark": "#2a2a2a" },
+    "primary": { "light": "#171717", "dark": "#ededed" },
+    "primaryHover": { "light": "#333333", "dark": "#d4d4d4" },
+    "primaryText": { "light": "#ffffff", "dark": "#111111" },
+    "activity": { "light": "#5165ee", "dark": "#8f9cff" },
+    "danger": { "light": "#d4483f", "dark": "#ff8a80" },
+    "dangerText": { "light": "danger mixed 20% toward #171717", "dark": "#ff8a80" },
+    "dangerWell": { "light": "danger at 7%", "dark": "#ff8a80 at 7%" },
+    "success": { "light": "#377d40", "dark": "#7fd08a" },
+    "selection": { "light": "#5165ee at 20%", "dark": "#8f9cff at 32%" },
+    "shadow": { "light": "black at 16%", "dark": "black at 50%" },
+    "iconRing": { "light": "none", "dark": "#2f2f2f" }
+  },
+  "themeMapping": {
+    "Radius": "radiusControl (6)",
+    "Background, Surface": "window",
+    "SurfaceHover": "hover",
+    "SurfacePressed": "selected",
+    "Text": "fg",
+    "TextMuted": "fgFaint",
+    "Border": "edge",
+    "Accent, InactiveAccent": "primary",
+    "AccentHover, AccentPressed": "primaryHover",
+    "AccentText": "primaryText",
+    "Danger": "danger",
+    "Success": "success",
+    "Focus": "activity, ring offset 2",
+    "Selection": "selection"
+  },
+  "metrics": {
+    "radius": { "control": 6, "badge": 4, "badgeDetail": 3, "coverSmall": 6, "coverLarge": 10, "popover": 10, "notice": 8, "sheet": 12, "line": 1 },
+    "spacing": { "xs": 4, "sm": 8, "md": 12, "lg": 16, "xl": 24, "xxl": 32 },
+    "controlHeight": 28,
+    "controlInset": 12,
+    "fieldInset": 10,
+    "railInset": 12,
+    "contentInset": 32,
+    "sectionGap": 28,
+    "covers": { "small": 30, "large": 104 },
+    "activityDot": 6,
+    "progressHeight": 2,
+    "episodeColumns": { "released": 128, "duration": 72, "gap": 16 },
+    "menu": { "width": 280, "itemHeight": 28 },
+    "floatShadow": "0 12 32 -8, shadow role, over a 1px edge on sheet"
+  },
+  "primitives": {
+    "primaryAction": "primaryButton / primaryAction (ui.PrimaryButton)",
+    "ghostAction": "button (ui.Button)",
+    "quietAction": "quietButton",
+    "iconAction": "iconOnly",
+    "handoff": "handoffButton with appIcon or youtubeIcon",
+    "field": "textField (ui.TextInput) and ui.SearchField as wells",
+    "menu": "ui.MenuBase with menuItem, menuHeading, menuSeparator",
+    "floating": "floating",
+    "progress": "progressLine (ui.Progress)",
+    "activity": "activityMark",
+    "artworkGround": "coverGround"
+  },
   "review": {
-    "disposition": "unreviewed",
-    "materialFixes": "reskinned to the ink-on-paper DESIGN.md; finish review pending",
-    "captures": [
-      "../../../.impeccable/review/desktop/after/"
-    ]
+    "captures": "../../../.impeccable/review/"
   }
 }

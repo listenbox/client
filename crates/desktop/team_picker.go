@@ -43,11 +43,11 @@ func (w *Workspace) shownTeam() *p.ClientTeam {
 	return nil
 }
 
-// teamSwitcher is the Dashboard's team picker on MyGo's MenuBase, which owns
-// the menu's keys, focus and accessibility: the team and its plan on the
-// trigger; teams, team creation, the signed-in account and Log out in the
-// menu. The desktop library also spans every team, so "All teams" leads the
-// list whenever there is more than one.
+// teamSwitcher is the team picker on MyGo's MenuBase, which owns the menu's
+// keys, focus and accessibility: the team and its plan on a ghost trigger;
+// teams, team creation, the signed-in account and Log out in the menu. The
+// desktop library also spans every team, so "All teams" leads the list
+// whenever there is more than one.
 func (w *Workspace) teamSwitcher(c *ui.Context) {
 	d := tokens(c)
 	shown := w.shownTeam()
@@ -56,24 +56,25 @@ func (w *Workspace) teamSwitcher(c *ui.Context) {
 		name = shown.Name
 	}
 	m := ui.MenuBase(c.Key("team-switcher"), &w.teamPicker)
-	face := d.control
+	face := d.window
 	if m.Trigger.Hovered() || m.Open() {
-		face = d.controlHover
+		face = d.hover
 	}
 	control(c, m.Trigger).
 		FillWidth().
 		Gap(d.sm).
+		Padding(0, fieldInset).
 		Background(face).
 		Border(1, d.edge).
 		Label("Switch team").
 		Children(func() {
 			ui.Row(c).Grow(1).MinWidth(0).Gap(d.sm).AlignItems(ui.Center).Children(func() {
-				typeButton.set(c, ui.Text(c, name)).MinWidth(0).Shrink(1).SingleLine()
+				typeRowTitle.set(c, ui.Text(c, name)).MinWidth(0).Shrink(1).SingleLine()
 				if shown != nil && shown.PlanFamily != nil {
 					planBadge(c, *shown.PlanFamily)
 				}
 			})
-			ui.Icon(c, chevronsUpDownIcon).Size(iconSmall, iconSmall).Shrink(0).TextColor(d.fgSoft)
+			ui.Icon(c, chevronsUpDownIcon).Size(iconSmall, iconSmall).Shrink(0).TextColor(d.fgFaint)
 		})
 	m.Popup(func(panel ui.Element) { w.teamMenu(c, m, panel, shown) })
 }
@@ -81,13 +82,11 @@ func (w *Workspace) teamSwitcher(c *ui.Context) {
 // teamMenu builds the switcher's open menu around the shown team.
 func (w *Workspace) teamMenu(c *ui.Context, m ui.MenuParts, panel ui.Element, shown *p.ClientTeam) {
 	d := tokens(c)
-	overlay(panel.Margin(d.sm, 0, 0, 0).
+	floating(c, panel.Margin(d.xs, 0, 0, 0).
 		Width(menuWidth).
-		Padding(d.sm).
-		Gap(d.xs).
-		Radius(radiusTile).
-		Background(d.sheet).
-		Border(1, d.line))
+		Padding(d.xs).
+		Gap(rowGap).
+		Radius(radiusPopover))
 	menuHeading(c, "Teams")
 	w.teamItems(c, m, shown)
 	createTeam := w.catalog.ImportTeam
@@ -106,9 +105,9 @@ func (w *Workspace) teamMenu(c *ui.Context, m ui.MenuParts, panel ui.Element, sh
 	}
 	menuSeparator(c)
 	if w.catalog.Email != "" {
-		ui.Column(c).Padding(d.sm).Gap(d.xs).Children(func() {
-			ui.Text(c, "Signed in").TextColor(d.fgSoft)
-			typeLabel.set(c, ui.Text(c, w.catalog.Email)).SingleLine()
+		ui.Column(c).Padding(d.xs, d.sm).Gap(stackGap).Children(func() {
+			typeSmall.set(c, ui.Text(c, "Signed in")).TextColor(d.fgFaint)
+			typeBody.set(c, ui.Text(c, w.catalog.Email)).SingleLine()
 		})
 	}
 	if menuItem(c, m.Item(), d.dangerText, func() {
@@ -141,7 +140,7 @@ func (w *Workspace) teamItems(c *ui.Context, m ui.MenuParts, shown *p.ClientTeam
 		}
 		selected := (shown == nil && team.Id == "") || (shown != nil && shown.Id == team.Id)
 		if menuItem(c, m.RadioItem(selected), ui.Color{}, func() {
-			typeLabel.set(c, ui.Text(c, team.Name)).Grow(1).MinWidth(0).SingleLine()
+			typeBody.set(c, ui.Text(c, team.Name)).Grow(1).MinWidth(0).SingleLine()
 			if team.PlanFamily != nil {
 				planBadge(c, *team.PlanFamily)
 			}
@@ -159,20 +158,21 @@ func (w *Workspace) teamItems(c *ui.Context, m ui.MenuParts, shown *p.ClientTeam
 	}).FillWidth().Height(min(menuListHeight, float32(count*menuItemHeight))).Label("Team list")
 }
 
-// menuItem styles one of MenuBase's items: highlighted under the pointer or
-// the keys, in a tint where it has one, as Log out's danger.
+// menuItem styles one of MenuBase's items: grey under the pointer or the
+// keys, or a tint of its own color where it has one, as Log out's danger.
 func menuItem(c *ui.Context, item ui.Element, tint ui.Color, content func()) ui.Element {
 	d := tokens(c)
-	fill := d.controlHover
+	fill := d.hover
 	if tint != (ui.Color{}) {
 		item.TextColor(tint)
-		fill = tint.Alpha(hoverTint)
+		fill = d.dangerWell
 	}
-	item.FillWidth().
+	typeBody.set(c, item).
+		FillWidth().
 		Height(menuItemHeight).
 		Padding(0, d.sm).
 		Gap(d.sm).
-		Radius(radiusItem).
+		Radius(radiusControl).
 		AlignItems(ui.Center)
 	if item.Highlighted() {
 		item.Background(fill)
@@ -182,7 +182,7 @@ func menuItem(c *ui.Context, item ui.Element, tint ui.Color, content func()) ui.
 
 func menuHeading(c *ui.Context, label string) {
 	d := tokens(c)
-	ui.Text(c, label).TextColor(d.fgSoft).Padding(d.xs, d.sm)
+	typeColumn.set(c, ui.Text(c, label)).TextColor(d.fgFaint).Padding(d.xs, d.sm)
 }
 
 func menuSeparator(c *ui.Context) {
@@ -190,37 +190,38 @@ func menuSeparator(c *ui.Context) {
 	ui.Box(c).FillWidth().Height(1).Background(d.line).Margin(d.xs, 0)
 }
 
-// planBadge is the plan pill, a badge in the root's tag type: Free quiet as
-// the root's New badge, paid plans solid in the text colour, Video 4K's resolution
-// set apart.
+// planBadge is the plan's small tag in the neutral scale: a well for paid
+// plans, a hairline for Free, Video 4K's resolution set apart.
 func planBadge(c *ui.Context, family p.TeamPlanFamily) {
 	d := tokens(c)
-	background, text := d.badge, d.badgeText
-	if family == p.TeamPlanFamilyFree {
-		background, text = d.badgeSoft, d.badgeSoftText
-	}
-	ui.Row(c).
+	badge := ui.Row(c).
 		Height(badgeHeight).
 		Shrink(0).
-		Padding(0, d.sm).
+		Padding(0, badgeInset).
 		Gap(d.xs).
-		Radius(radiusPill).
-		AlignItems(ui.Center).
-		Background(background).
-		Children(func() {
-			label := planFamilyLabel(family)
-			if family == p.TeamPlanFamilyVideo4k {
-				label = "Video"
-			}
-			typeBadge.set(c, ui.Text(c, label)).TextColor(text).SingleLine()
-			if family == p.TeamPlanFamilyVideo4k {
-				typeBadgeDetail.set(c, ui.Text(c, "4K")).
-					TextColor(text).
-					Padding(0, d.xs).
-					Radius(radiusPill).
-					Background(text.Alpha(badgeDetailFill))
-			}
-		})
+		Radius(radiusBadge).
+		AlignItems(ui.Center)
+	text := d.fgSoft
+	if family == p.TeamPlanFamilyFree {
+		badge.Border(1, d.edge)
+		text = d.fgFaint
+	} else {
+		badge.Background(d.well)
+	}
+	badge.Children(func() {
+		label := planFamilyLabel(family)
+		if family == p.TeamPlanFamilyVideo4k {
+			label = "Video"
+		}
+		typeBadge.set(c, ui.Text(c, label)).TextColor(text).SingleLine()
+		if family == p.TeamPlanFamilyVideo4k {
+			typeBadgeDetail.set(c, ui.Text(c, "4K")).
+				TextColor(text).
+				Padding(0, badgeDetailInset).
+				Radius(radiusBadgeDetail).
+				Background(text.Alpha(badgeDetailFill))
+		}
+	})
 }
 
 func planFamilyLabel(family p.TeamPlanFamily) string {

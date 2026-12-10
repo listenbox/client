@@ -114,7 +114,9 @@ func TestRestartRendersCachedPodcastsWhileListenboxIsChecked(t *testing.T) {
 	second.wait(func() bool { return len(second.w.episodes) == 1 })
 	second.screen.Key(ui.Alt, ui.KeyDown)
 	second.wait(func() bool { return second.w.selected == "podcast-b" && len(second.w.episodes) == 1 })
-	if !second.screen.HasText("podcast-b episode") || !second.hasTextPrefix("Last synced ") ||
+	synced := second.w.lastSynced(*second.w.show())
+	if !second.screen.HasText("podcast-b episode") || synced == nil ||
+		!second.screen.HasText(checkedLabel(*synced)) || second.screen.HasText("Not yet") ||
 		!second.screen.HasText("Checking Listenbox…") || second.hasTextPrefix("Not synced") {
 		t.Fatalf("switching podcasts did not render the cache while checking: %q", second.screen.Texts())
 	}

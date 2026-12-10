@@ -247,7 +247,10 @@ func (d *desktopSession) ready() {
 			Height:    initialWindowHeight,
 			MinWidth:  minimumWindowWidth,
 			MinHeight: minimumWindowHeight,
-			Content:   ui.View(d.workspace.view),
+			// The panes run to the window's top under the window controls, so
+			// the sidebar and the content draw the title bar themselves.
+			TitleBarStyle: mygo.TitleBarHidden,
+			Content:       ui.View(d.workspace.view),
 		},
 	)
 	d.window.OnClose(func(event *mygo.CloseEvent) {

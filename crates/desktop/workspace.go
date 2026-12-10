@@ -70,7 +70,7 @@ type Workspace struct {
 }
 
 const (
-	initialSidebarWidth = 300
+	initialSidebarWidth = 264
 	artworkCacheEntries = 128
 	secondsPerHour      = 3600
 	secondsPerMinute    = 60
@@ -738,6 +738,10 @@ type episodeRow struct {
 	key, title, source, status, reason string
 	duration                           *int64
 	published                          *int64
+	// phase is where a recording not yet on Listenbox is, with its upload's
+	// progress; an episode on Listenbox has none.
+	phase                 s.Phase
+	uploaded, uploadTotal int64
 }
 
 func (w *Workspace) rows() []episodeRow {
@@ -798,12 +802,15 @@ func pendingEpisodeRows(bySource map[string]s.Download, seen map[string]bool) []
 		rows = append(
 			rows,
 			episodeRow{
-				key:      item.ID,
-				title:    item.Title,
-				source:   item.SourceURL,
-				status:   item.Phase.String(),
-				reason:   reason,
-				duration: item.DurationSeconds,
+				key:         item.ID,
+				title:       item.Title,
+				source:      item.SourceURL,
+				status:      item.Phase.String(),
+				reason:      reason,
+				duration:    item.DurationSeconds,
+				phase:       item.Phase,
+				uploaded:    item.Uploaded,
+				uploadTotal: item.UploadTotal,
 			},
 		)
 	}

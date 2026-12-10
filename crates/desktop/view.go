@@ -3,6 +3,7 @@ package main
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -54,7 +55,7 @@ func (w *Workspace) view(c *ui.Context) {
 	w.navigationObserved = false
 	root := ui.Column(c).
 		Fill().
-		Background(colors(c).background).
+		Background(colors(c).window).
 		ObserveInput(func(event ui.InputEvent) {
 			if event.Kind == ui.InputKeyDown && event.Mods == ui.Alt &&
 				(event.Key == ui.KeyUp || event.Key == ui.KeyDown) {
@@ -71,10 +72,9 @@ func (w *Workspace) view(c *ui.Context) {
 			if !w.authorized {
 				w.signIn(c)
 			} else {
-				// The sidebar floats as an inset panel, so the divider between the
-				// panes is drawn in the window ground and shows only under the pointer.
+				// The divider between the panes is the sidebar's one hairline.
 				divided := *c.Theme()
-				divided.Border = colors(c).background
+				divided.Border = colors(c).railEdge
 				c.SetTheme(&divided)
 				ui.Split(c, &w.sidebarWidth, func() { applyTheme(c); w.sidebar(c) }, func() { applyTheme(c); w.content(c) }).
 					Grow(1).
@@ -86,48 +86,59 @@ func (w *Workspace) view(c *ui.Context) {
 	w.quitHUD(c)
 }
 
+// titleBand is how far a pane's content starts from the window's top: clear
+// of the window controls drawn over the hidden title bar, and never closer
+// than floor where there are none (full screen).
+func titleBand(c *ui.Context, gap, floor float32) float32 {
+	bar := c.TitleBar()
+	return max(max(bar.Bottom, bar.Height)+gap, floor)
+}
+
+// dragBand is the strip over a pane that moves the window, as a title bar
+// would, kept clear of the window controls.
+func dragBand(c *ui.Context, height float32) {
+	ui.Row(c).FillWidth().Height(height).Shrink(0).DragWindow()
+}
+
 func (w *Workspace) signIn(c *ui.Context) {
 	d := tokens(c)
-	ui.Column(c).Fill().Center().Padding(d.xl).Gap(d.lg).Children(func() {
-		// The Dashboard's auth screens lead with the app icon, never a glyph.
-		ui.Image(c, listenboxIcon).Size(coverSmall, coverSmall).Label("Listenbox")
-		typePageTitle.set(c, ui.Text(c, "Your podcasts, always in sync")).TextAlign(ui.Center)
-		ui.Text(c, "Sign in to import from YouTube and keep your library up to date.").
-			MaxWidth(readableWidth + readableWidth/2).
+	ui.Column(c).Fill().Center().Padding(d.xl).Gap(d.md).DragWindow().Children(func() {
+		// The sign-in screen leads with the app icon, never a glyph.
+		appIcon(c, signInIcon).Label("Listenbox").Margin(0, 0, d.sm, 0)
+		typeScreenTitle.set(c, ui.Text(c, "Your podcasts, always in sync")).TextAlign(ui.Center)
+		typeBody.set(c, ui.Text(c, "Sign in to import from YouTube and keep your library up to date.")).
+			MaxWidth(readableWidth).
 			TextAlign(ui.Center).
 			TextColor(d.fgSoft)
 		if w.errorText != "" {
-			ui.Text(c, w.errorText).MaxWidth(readableWidth).TextColor(d.dangerText)
+			typeBody.set(c, ui.Text(c, w.errorText)).MaxWidth(readableWidth).TextAlign(ui.Center).TextColor(d.dangerText)
 		}
-		if w.signingIn {
-			ui.Text(c, "Finish signing in your browser.")
-			if w.loginURL != "" && button(c, "Reopen sign in").Clicked() {
-				c.OpenURL(w.loginURL)
+		ui.Column(c).Gap(d.sm).Margin(d.md, 0, 0, 0).AlignItems(ui.Center).Children(func() {
+			if w.signingIn {
+				typeBody.set(c, ui.Text(c, "Finish signing in your browser.")).TextColor(d.fgSoft)
+				ui.Row(c).Gap(d.sm).Children(func() {
+					if w.loginURL != "" && button(c, "Reopen sign in").Clicked() {
+						c.OpenURL(w.loginURL)
+					}
+					if button(c, "Cancel sign in").Clicked() {
+						w.cancelLogin()
+					}
+				})
+			} else if primaryButton(c, "Sign in to Listenbox").Clicked() {
+				w.login()
 			}
-			if button(c, "Cancel sign in").Clicked() {
-				w.cancelLogin()
-			}
-		} else if primaryButton(c, "Sign in to Listenbox").Clicked() {
-			w.login()
-		}
+		})
 	})
 }
 
+// sidebar is the library: the team switcher, the import action, the search,
+// the podcasts and a footer, on the near-white rail under the window
+// controls.
 func (w *Workspace) sidebar(c *ui.Context) {
-	ui.Column(c).Fill().MinWidth(minimumSidebar).Padding(frame, 0, frame, frame).Children(func() {
-		w.sidebarPanel(c)
-	})
-}
-
-// sidebarPanel is the Dashboard's rail: a white panel inset in the window.
-func (w *Workspace) sidebarPanel(c *ui.Context) {
 	d := tokens(c)
-	panel(c, ui.Column(c).
-		Fill().
-		Padding(railPad).
-		Gap(d.md)).
-		Background(d.rail).
-		Children(func() {
+	ui.Column(c).Fill().MinWidth(minimumSidebar).Background(d.rail).Children(func() {
+		dragBand(c, titleBand(c, railTop, railInset))
+		ui.Column(c).FillWidth().Padding(0, railInset).Gap(d.sm).Children(func() {
 			w.teamSwitcher(c)
 			importButton := primaryAction(c, "", w.creating).
 				FillWidth().
@@ -144,27 +155,28 @@ func (w *Workspace) sidebarPanel(c *ui.Context) {
 					w.importTeam = w.catalog.ImportTeam
 				}
 			}
-			textField(c, &w.filter).
+			ui.SearchField(c, &w.filter).
 				Placeholder("Find a podcast").
 				Label("Find a podcast").
-				FillWidth()
-			w.library(c)
-			ui.Toolbar(c, func() {
-				if w.loading {
-					ui.Spinner(c).Label("Refreshing library…").Margin(0, d.sm)
-				} else if button(c, "").
-					Label("Refresh library").
-					Tooltip("Refresh library").
-					Children(func() { ui.Icon(c, refreshIcon).Size(iconMedium, iconMedium) }).
-					Clicked() {
-					w.reload(w.syncAll)
-				}
-				ui.Spacer(c)
-				if button(c, "Settings").Clicked() {
-					w.openSettings()
-				}
-			}).FillWidth().Label("Account")
+				FillWidth().
+				Height(controlHeight).
+				Radius(radiusControl).
+				Background(d.well).
+				Border(0, ui.Transparent)
 		})
+		w.library(c)
+		ui.Toolbar(c, func() {
+			if w.loading {
+				ui.Spinner(c).Label("Refreshing library…").Margin(0, d.sm)
+			} else if iconOnly(c, "Refresh library", refreshIcon).Clicked() {
+				w.reload(w.syncAll)
+			}
+			ui.Spacer(c)
+			if quietButton(c, "Settings").Clicked() {
+				w.openSettings()
+			}
+		}).FillWidth().Padding(d.sm, railInset-d.xs).Border(1, d.railEdge).BorderWidth(1, 0, 0, 0).Label("Account")
+	})
 }
 
 // library lists the visible podcasts with their artwork and sync state.
@@ -176,9 +188,9 @@ func (w *Workspace) library(c *ui.Context) {
 		show := shows[index]
 		row := ui.Row(c.Key(show.Id)).
 			FillWidth().
-			Padding(d.sm).
+			Padding(podcastRowPad).
 			Gap(d.md).
-			Radius(radiusTile).
+			Radius(radiusControl).
 			AlignItems(ui.Center).
 			Label(show.Title)
 		chosen := show.Slug == w.selected
@@ -186,32 +198,53 @@ func (w *Workspace) library(c *ui.Context) {
 		case chosen:
 			row.Background(d.selected)
 		case row.Hovered():
-			row.Background(d.control)
+			row.Background(d.hover)
 		}
 		row.Children(func() {
 			w.coverView(c, value(show.ImageUrl), coverSmall)
-			ui.Column(c).Grow(1).MinWidth(0).Gap(d.xs).Children(func() {
-				title := typeLabel.set(c, ui.Text(c, show.Title)).SingleLine()
-				if chosen {
-					title.TextColor(d.selectedText)
-				}
-				startAligned(c, title)
-				label := episodeCount(show.EpisodeCount)
-				switch {
-				case s.PublishesToYouTube(show):
-					label = "Publishing to YouTube"
-				case w.paused[show.Slug]:
-					label = "Paused"
-				case w.jobs[show.Slug] != nil:
-					label = "Syncing…"
-				}
-				typeField.set(c, ui.Text(c, label)).TextColor(d.fgSoft).SingleLine()
+			ui.Column(c).Grow(1).MinWidth(0).Gap(stackGap).Children(func() {
+				startAligned(c, typeRowTitle.set(c, ui.Text(c, show.Title)).SingleLine())
+				w.libraryStatus(c, show)
 			})
 		})
 		if row.Clicked() {
 			w.selectShow(show.Slug)
 		}
-	}).Grow(1).MinHeight(0).Label("Podcast library")
+	}).Grow(1).MinHeight(0).Padding(d.md, railInset).Gap(rowGap).Label("Podcast library")
+}
+
+// libraryStatus is a podcast's line under its title: a periwinkle dot while
+// it syncs, red when recordings were not imported, quiet otherwise.
+func (w *Workspace) libraryStatus(c *ui.Context, show p.Show) {
+	d := tokens(c)
+	counts := w.progress(show.Slug)
+	label, color, active := episodeCount(show.EpisodeCount), d.fgSoft, false
+	switch {
+	case s.PublishesToYouTube(show):
+		label, color = "Publishing to YouTube", d.fgFaint
+	case w.paused[show.Slug]:
+		label, color = "Paused", d.fgFaint
+	case w.jobs[show.Slug] != nil:
+		label, active = "Syncing…", true
+		if counts.total > 0 {
+			label = fmt.Sprintf("Syncing · %d of %d", counts.complete, counts.total)
+		}
+	case counts.failed > 0:
+		label, color = notImportedCount(counts.failed), d.dangerText
+	}
+	ui.Row(c).Gap(markGap).AlignItems(ui.Center).Children(func() {
+		if active {
+			activityMark(c)
+		}
+		typeSmall.set(c, ui.Text(c, label)).TextColor(color).FontFeatures("tnum").SingleLine()
+	})
+}
+
+func notImportedCount(count int) string {
+	if count == 1 {
+		return "1 not imported"
+	}
+	return fmt.Sprintf("%d not imported", count)
 }
 
 // startAligned keeps user content on the interface's start edge. MyGo aligns
@@ -233,223 +266,348 @@ func episodeCount(count int64) string {
 }
 
 func (w *Workspace) content(c *ui.Context) {
-	// Settings scroll as a whole page, so no scroll edge clips a card's shadow.
-	if w.settingsOpen {
-		ui.Scroll(c).Fill().MinWidth(0).Children(func() {
-			ui.Column(c).FillWidth().Padding(pageInset, pageInset, gridGap, pageInset).Gap(gridGap).Children(func() {
-				w.contentBody(c)
+	ui.Column(c).Fill().MinWidth(0).Background(tokens(c).window).Children(func() {
+		dragBand(c, titleBand(c, contentTop, contentInset))
+		// Settings and the import form scroll as a whole page; the podcast
+		// page keeps its header still and scrolls its episodes.
+		if w.settingsOpen || w.importOpen || w.creating {
+			ui.Scroll(c).Grow(1).MinHeight(0).MinWidth(0).Children(func() {
+				ui.Column(c).FillWidth().Padding(0, contentInset, contentInset, contentInset).Children(func() {
+					w.contentBody(c)
+				})
 			})
+			return
+		}
+		ui.Column(c).Grow(1).MinHeight(0).MinWidth(0).Padding(0, contentInset, 0, contentInset).Children(func() {
+			w.contentBody(c)
 		})
-		return
-	}
-	ui.Column(c).Fill().MinWidth(0).Padding(pageInset, pageInset, gridGap, pageInset).Gap(gridGap).Children(func() {
-		w.contentBody(c)
 	})
 }
 
 // contentBody is the content pane's page: a notice, then settings, the import
 // form, the selected podcast or the empty library.
-//
-//nolint:cyclop // Render the mutually exclusive workspace and error states in one immediate-mode tree.
 func (w *Workspace) contentBody(c *ui.Context) {
-	d := tokens(c)
-	{
-		if w.errorText != "" && !w.settingsOpen {
-			panel(c, ui.Column(c).FillWidth().Padding(cardPad).Gap(d.md)).
-				Border(1, d.danger).
-				Children(func() {
-					ui.Text(c, w.errorText).TextColor(d.dangerText)
-					ui.Row(c).Gap(d.sm).Children(func() {
-						if w.upgradeURL != "" && button(c, "Upgrade plan").Clicked() {
-							c.OpenURL(w.upgradeURL)
-						}
-						if w.signInRequired && button(c, "Open YouTube settings").Clicked() {
-							w.openSettings()
-						}
-						if button(c, "Dismiss").Clicked() {
-							w.errorText = ""
-						}
-					})
-				})
-		}
-		switch {
-		case w.settingsOpen:
-			w.settings(c)
-		case w.importOpen || w.creating:
-			w.importForm(c)
-		case w.show() != nil:
-			w.podcast(c, *w.show())
-		default:
-			ui.Column(c).Fill().Center().Gap(d.lg).Children(func() {
-				typePageTitle.set(c, ui.Text(c, "Your podcast library"))
-				ui.Text(c, "Import a YouTube playlist or channel to get started.").TextColor(d.fgSoft)
-				if primaryButton(c, "Import a podcast").Clicked() {
-					w.importOpen = true
-					w.importTeam = w.team
-				}
-			})
-		}
+	if w.errorText != "" && !w.settingsOpen {
+		w.notice(c)
+	}
+	switch {
+	case w.settingsOpen:
+		w.settings(c)
+	case w.importOpen || w.creating:
+		w.importForm(c)
+	case w.show() != nil:
+		w.podcast(c, *w.show())
+	default:
+		w.emptyLibrary(c)
 	}
 }
 
+// notice is a failure above what it concerns: a danger tint, never a card.
+func (w *Workspace) notice(c *ui.Context) {
+	d := tokens(c)
+	ui.Row(c).
+		FillWidth().
+		Padding(d.md, d.md, d.md, d.lg).
+		Gap(d.md).
+		Radius(radiusNotice).
+		Background(d.dangerWell).
+		AlignItems(ui.Center).
+		Margin(0, 0, d.xl, 0).
+		Children(func() {
+			typeBody.set(c, ui.Text(c, w.errorText)).Grow(1).MinWidth(0).TextColor(d.dangerText)
+			if w.upgradeURL != "" && button(c, "Upgrade plan").Clicked() {
+				c.OpenURL(w.upgradeURL)
+			}
+			if w.signInRequired && button(c, "Open YouTube settings").Clicked() {
+				w.openSettings()
+			}
+			if button(c, "Dismiss").Clicked() {
+				w.errorText = ""
+			}
+		})
+}
+
+func (w *Workspace) emptyLibrary(c *ui.Context) {
+	d := tokens(c)
+	ui.Column(c).Fill().Center().Gap(d.sm).Padding(0, 0, d.xxl, 0).Children(func() {
+		typeScreenTitle.set(c, ui.Text(c, "Your podcast library"))
+		typeBody.set(c, ui.Text(c, "Import a YouTube playlist or channel to get started.")).TextColor(d.fgSoft)
+		if button(c, "Import a podcast").Margin(d.md, 0, 0, 0).Clicked() {
+			w.importOpen = true
+			w.importTeam = w.team
+		}
+	})
+}
+
+// coverView is a podcast's artwork; large artwork sits on its soft radial
+// ground.
 func (w *Workspace) coverView(c *ui.Context, target string, size float32) {
 	d := tokens(c)
-	radius := float32(radiusSmall)
+	radius := float32(radiusCoverSmall)
 	if size >= coverLarge {
-		radius = radiusCover
+		radius = radiusCoverLarge
 	}
-	var art ui.Element
-	if bitmap := w.cover(target); bitmap != nil {
-		art = ui.Image(c, bitmap).Size(size, size).Shrink(0).Radius(radius)
-	} else {
-		art = ui.Box(c).
+	art := func() {
+		if bitmap := w.cover(target); bitmap != nil {
+			ui.Image(c, bitmap).Size(size, size).Shrink(0).Radius(radius)
+			return
+		}
+		ui.Box(c).
 			Size(size, size).
 			Shrink(0).
 			Radius(radius).
-			Background(d.placeholder).
+			Background(d.well).
 			Center().
-			Children(func() { ui.Icon(c, podcastIcon).Size(size*placeholderIcon, size*placeholderIcon).TextColor(d.fgSoft) })
+			Children(func() {
+				ui.Icon(c, podcastIcon).Size(size*placeholderIcon, size*placeholderIcon).TextColor(d.fgFaint)
+			})
 	}
-	// Large artwork sits on the page with the soft shadow, as on podcast sites.
-	if size >= coverLarge {
-		soft(art)
+	if size < coverLarge {
+		art()
+		return
 	}
+	ui.Box(c).Size(size, size).Shrink(0).Children(func() {
+		coverGround(c)
+		art()
+	})
 }
 
-//nolint:cyclop,funlen,gocognit,gocyclo // Keep podcast controls and states in one render tree.
+// syncCounts is what this session knows of one podcast's imports.
+type syncCounts struct {
+	complete, total, unfinished, failed int
+	sent, bytes                         int64
+}
+
+// progress counts a podcast's recordings in this session's transfers, and
+// those not imported in its saved state when it is the one shown.
+func (w *Workspace) progress(slug string) syncCounts {
+	var counts syncCounts
+	failed := make(map[string]bool)
+	if slug == w.selected {
+		for _, item := range w.state.Items {
+			if item.Reason != "" || item.Error != "" {
+				failed[item.SourceURL] = true
+			}
+		}
+	}
+	for _, item := range w.items {
+		if item.SourceID != slug {
+			continue
+		}
+		counts.total++
+		if item.Phase == s.Complete() {
+			counts.complete++
+		}
+		if item.Phase.Active() || item.Phase == s.Queued() {
+			counts.unfinished++
+		}
+		if item.Reason != "" || item.Error != "" {
+			failed[item.SourceURL] = true
+		}
+		counts.sent += item.Uploaded
+		counts.bytes += item.UploadTotal
+	}
+	counts.failed = len(failed)
+	return counts
+}
+
 func (w *Workspace) podcast(c *ui.Context, show p.Show) {
 	d := tokens(c)
-	ui.Row(c).Gap(d.xl).AlignItems(ui.Start).Children(func() {
+	ui.Row(c).Gap(d.xl).AlignItems(ui.Center).Children(func() {
 		w.coverView(c, value(show.ImageUrl), coverLarge)
-		ui.Column(c).Grow(1).MinWidth(0).Gap(d.sm).Children(func() {
-			startAligned(c, typePageTitle.set(c, ui.Text(c, show.Title)).Balance().MaxLines(titleLines))
-			meta := episodeCount(show.EpisodeCount) + " · " + sourceKindLabel(show.SourceKind)
-			if show.LastEpisodeAt != nil {
-				meta += " · Latest " + time.UnixMilli(*show.LastEpisodeAt).Local().Format("Jan 2, 2006")
-			}
-			ui.Text(c, meta).TextColor(d.fgSoft)
-			ui.Row(c).Wrap().Gap(d.sm).Margin(d.sm, 0, 0, 0).Children(func() {
+		ui.Column(c).Grow(1).MinWidth(0).Gap(d.xs).Children(func() {
+			startAligned(c, typePodcastTitle.set(c, ui.Text(c, show.Title)).Balance().MaxLines(titleLines))
+			ui.Row(c).Wrap().Gap(d.sm).Margin(d.md, 0, 0, 0).Children(func() {
 				// Both open the browser; the leading mark names the destination.
-				if handoffButton(c, "Manage podcast", listenboxIcon).Clicked() {
+				if handoffButton(c, "Manage podcast", func() { appIcon(c, iconMark) }).Clicked() {
 					c.OpenURL(w.managementURL())
 				}
 				if source := value(show.Youtube.Url); source != "" {
-					if handoffButton(c, "Open in YouTube", youtubeMark).Label("YouTube source").Clicked() {
+					if handoffButton(c, "Open in YouTube", func() { youtubeIcon(c) }).Label("YouTube source").Clicked() {
 						c.OpenURL(source)
 					}
 				}
 			})
 		})
 	})
-	var total, complete, unfinished int
-	var sent, bytes int64
-	for _, item := range w.items {
-		if item.SourceID == show.Slug {
-			total++
-			if item.Phase == s.Complete() {
-				complete++
-			}
-			if item.Phase.Active() || item.Phase == s.Queued() {
-				unfinished++
-			}
-			sent += item.Uploaded
-			bytes += item.UploadTotal
-		}
-	}
+	w.facts(c, show)
+	counts := w.progress(show.Slug)
 	syncing := w.jobs[show.Slug] != nil
-	panel(c, ui.Column(c).FillWidth().Padding(railPad, railPad, railPad, cardPad).Gap(d.md)).
-		Children(func() {
-			ui.Row(c).Gap(d.md).AlignItems(ui.Center).Children(func() {
-				switch {
-				case !show.HasActiveSubscription:
-					ui.Text(c, "Choose a plan to keep this podcast in sync.").Grow(1)
-					if primaryButton(c, "Choose a plan").Clicked() {
-						if target, err := w.client.Config.UpgradeURL(show.TeamId); err == nil {
-							c.OpenURL(target)
-						}
-					}
-				case s.PublishesToYouTube(show):
-					ui.Column(c).Grow(1).MinWidth(0).Gap(d.xs).Children(func() {
-						ui.Text(c, "Publishing to YouTube")
-						ui.Text(c, "Episodes go from Listenbox to YouTube, so importing from "+
-							"YouTube is off. Pause or remove the YouTube destination to import again.").
-							TextColor(d.fgSoft)
-					})
-					if primaryButton(c, "Manage publishing").Clicked() {
-						if target, err := w.client.Config.PublishingURL(show.TeamId, show.Id); err == nil {
-							c.OpenURL(target)
-						}
-					}
-				case syncing:
-					ui.Spinner(c).Label("Syncing")
-					ui.Text(c, "Syncing with YouTube…").Grow(1)
-					if button(c, "Pause").Clicked() {
-						w.pause(show.Slug)
-					}
-				default:
-					ui.Column(c).Grow(1).MinWidth(0).Gap(d.xs).Children(func() {
-						label := "Not synced yet"
-						if w.paused[show.Slug] {
-							label = "Paused for this session"
-						} else if synced := w.lastSynced(show); synced != nil {
-							label = "Last synced " + synced.Local().Format("Jan 2, 15:04")
-						}
-						ui.Text(c, label)
-						if w.checking || w.loading {
-							ui.Text(c, "Checking Listenbox…").TextColor(d.fgSoft)
-						}
-					})
-					action := syncNowLabel
-					if w.paused[show.Slug] {
-						action = "Resume"
-					}
-					if primaryButton(c, action).Clicked() {
-						w.sync(show.Slug)
-					}
-				}
-			})
-			// A finished sync leaves no queued or active media, so the card drops
-			// back to its status line instead of a full bar and empty totals.
-			if total > 0 && (syncing || unfinished > 0) {
-				// Byte totals grow as each episode is prepared, so only the item
-				// count is a stable base for overall progress.
-				ratio := float64(complete) / float64(total)
-				ui.Progress(c, ratio).FillWidth().Background(d.track).Label("Imported episode progress")
-				progress := fmt.Sprintf("%d of %d imported", complete, total)
-				if bytes > 0 {
-					progress += " · " + s.TransferTotals(sent, bytes) + " sent"
-				}
-				ui.Text(c, progress).FontFeatures("tnum").TextColor(d.fgSoft)
-			}
-		})
-	hasIssues := false
-	for _, item := range w.state.Items {
-		hasIssues = hasIssues || item.Reason != "" || item.Error != ""
-	}
-	for _, item := range w.items {
-		hasIssues = hasIssues ||
-			(item.SourceID == show.Slug && (item.Reason != "" || item.Error != ""))
-	}
+	ui.Column(c).FillWidth().Gap(d.md).Margin(sectionGap, 0, 0, 0).Children(func() {
+		w.syncStatus(c, show, counts, syncing)
+	})
+	hasIssues := counts.failed > 0
 	if !hasIssues {
 		w.notImported = false
 	}
-	rows := w.rows()
-	panel(c, ui.Column(c).FillWidth().Grow(1).MinHeight(0).Padding(cardPad, cardPad, d.sm, cardPad).Gap(d.sm)).
-		Children(func() { w.episodeCard(c, show, rows, hasIssues, syncing) })
+	ui.Column(c).FillWidth().Grow(1).MinHeight(0).Margin(sectionGap, 0, 0, 0).Children(func() {
+		w.episodeSection(c, show, w.rows(), hasIssues, syncing)
+	})
 }
 
-// episodeCard is the episode card: its heading, the not-imported filter and the
-// list.
-func (w *Workspace) episodeCard(c *ui.Context, show p.Show, rows []episodeRow, hasIssues, syncing bool) {
+// facts is the podcast's figures in one ruled strip of labelled cells: how
+// many episodes, their format, the latest release and the last check of
+// YouTube.
+func (w *Workspace) facts(c *ui.Context, show p.Show) {
 	d := tokens(c)
-	ui.Row(c).Gap(d.md).AlignItems(ui.Center).Children(func() {
-		typeTitle.set(c, ui.Text(c, "Episodes"))
-		if len(rows) > 0 {
-			ui.Textf(c, "%d", len(rows)).FontFeatures("tnum").TextColor(d.fgSoft)
+	latest, checked := "None yet", "Not yet"
+	if show.LastEpisodeAt != nil {
+		latest = dayLabel(time.UnixMilli(*show.LastEpisodeAt))
+	}
+	if synced := w.lastSynced(show); synced != nil {
+		checked = checkedLabel(*synced)
+	}
+	cells := []struct{ label, value string }{
+		{"Episodes", strconv.FormatInt(show.EpisodeCount, 10)},
+		{"Format", sourceKindLabel(show.SourceKind)},
+		{"Latest", latest},
+		{"Checked", checked},
+	}
+	ui.Row(c).
+		FillWidth().
+		Margin(d.xl, 0, 0, 0).
+		Border(1, d.edge).
+		BorderWidth(1, 0, 1, 0).
+		Role(ui.RoleGroup).
+		Label("Podcast facts").
+		Children(func() {
+			for index, cell := range cells {
+				fact := ui.Column(c).Grow(1).MinWidth(0).Gap(stackGap).Padding(d.md, d.lg)
+				if index == 0 {
+					// Flush with the content's edge.
+					fact.Padding(d.md, d.lg, d.md, 0)
+				} else {
+					fact.Border(1, d.edge).BorderWidth(0, 0, 0, 1)
+				}
+				fact.Children(func() {
+					typeColumn.set(c, ui.Text(c, cell.label)).TextColor(d.fgFaint).SingleLine()
+					typeFigure.set(c, ui.Text(c, cell.value)).FontFeatures("tnum").SingleLine()
+				})
+			}
+		})
+}
+
+// checkedLabel is when YouTube was last checked, on this computer's clock:
+// the time alone today, with its day otherwise.
+func checkedLabel(checked time.Time) string {
+	local, now := checked.Local(), time.Now()
+	if local.Year() == now.Year() && local.YearDay() == now.YearDay() {
+		return local.Format("15:04")
+	}
+	return local.Format("Jan 2, 15:04")
+}
+
+// dayLabel is a day on this computer's calendar, its year only when it is
+// not this one.
+func dayLabel(day time.Time) string {
+	local := day.Local()
+	if local.Year() == time.Now().Year() {
+		return local.Format("Jan 2")
+	}
+	return local.Format("Jan 2, 2006")
+}
+
+// syncStatus is the sync sentence, a detail line under it, its action, and
+// the progress line while a sync runs; the rows it counts follow it.
+func (w *Workspace) syncStatus(c *ui.Context, show p.Show, counts syncCounts, syncing bool) {
+	d := tokens(c)
+	ui.Row(c).FillWidth().Gap(d.lg).AlignItems(ui.Center).Children(func() {
+		switch {
+		case !show.HasActiveSubscription:
+			w.unpaidStatus(c, show)
+		case s.PublishesToYouTube(show):
+			w.publishingStatus(c, show)
+		case syncing:
+			w.syncingStatus(c, show, counts)
+		default:
+			w.idleStatus(c, show)
 		}
+	})
+	// A finished sync leaves no queued or active media, so the line goes and
+	// the sentence stays. Byte totals grow as each episode is prepared, so
+	// only the item count is a stable base for overall progress.
+	if !show.HasActiveSubscription || s.PublishesToYouTube(show) {
+		return
+	}
+	switch {
+	case counts.total > 0 && (syncing || counts.unfinished > 0):
+		progressLine(c, float64(counts.complete)/float64(counts.total), "Imported episode progress")
+	case syncing:
+		progressLine(c, -1, "Syncing with YouTube")
+	}
+}
+
+// syncSentence is the sync status's heading over its quieter detail.
+func syncSentence(c *ui.Context, heading, detail string) {
+	d := tokens(c)
+	ui.Column(c).Grow(1).MinWidth(0).Gap(stackGap).Children(func() {
+		typeHeading.set(c, ui.Text(c, heading))
+		if detail != "" {
+			typeSmall.set(c, ui.Text(c, detail)).TextColor(d.fgFaint).FontFeatures("tnum").MaxWidth(readableWidth)
+		}
+	})
+}
+
+func (w *Workspace) unpaidStatus(c *ui.Context, show p.Show) {
+	syncSentence(c, "Choose a plan to keep this podcast in sync.", "")
+	if primaryButton(c, "Choose a plan").Clicked() {
+		if target, err := w.client.Config.UpgradeURL(show.TeamId); err == nil {
+			c.OpenURL(target)
+		}
+	}
+}
+
+func (w *Workspace) publishingStatus(c *ui.Context, show p.Show) {
+	syncSentence(c, "Publishing to YouTube", "Episodes go from Listenbox to YouTube, so importing from "+
+		"YouTube is off. Pause or remove the YouTube destination to import again.")
+	if button(c, "Manage publishing").Clicked() {
+		if target, err := w.client.Config.PublishingURL(show.TeamId, show.Id); err == nil {
+			c.OpenURL(target)
+		}
+	}
+}
+
+func (w *Workspace) syncingStatus(c *ui.Context, show p.Show, counts syncCounts) {
+	detail := ""
+	if counts.total > 0 {
+		detail = fmt.Sprintf("%d of %d imported", counts.complete, counts.total)
+		if counts.bytes > 0 {
+			detail += " · " + s.TransferTotals(counts.sent, counts.bytes) + " sent"
+		}
+	}
+	syncSentence(c, "Syncing with YouTube", detail)
+	if button(c, "Pause").Clicked() {
+		w.pause(show.Slug)
+	}
+}
+
+func (w *Workspace) idleStatus(c *ui.Context, show p.Show) {
+	heading, action := "Not synced yet", syncNowLabel
+	if w.paused[show.Slug] {
+		heading, action = "Paused for this session", "Resume"
+	} else if w.lastSynced(show) != nil {
+		// The facts above say when; this line says what happens next.
+		heading = "Syncs hourly while Listenbox is open"
+	}
+	detail := ""
+	if w.checking || w.loading {
+		detail = "Checking Listenbox…"
+	}
+	syncSentence(c, heading, detail)
+	if button(c, action).Clicked() {
+		w.sync(show.Slug)
+	}
+}
+
+// episodeSection is the Episodes heading, the Not imported filter, the column
+// headers and the list.
+func (w *Workspace) episodeSection(c *ui.Context, show p.Show, rows []episodeRow, hasIssues, syncing bool) {
+	d := tokens(c)
+	ui.Row(c).FillWidth().Gap(d.sm).AlignItems(ui.Center).Height(controlHeight).Children(func() {
+		typeHeading.set(c, ui.Text(c, "Episodes"))
 		ui.Spacer(c)
 		if hasIssues {
-			ui.Checkbox(c, &w.notImported, "Not imported")
+			typeBody.set(c, ui.Checkbox(c, &w.notImported, "Not imported"))
 			if button(c, "Retry imports").
 				Disabled(!show.HasActiveSubscription || syncing || s.PublishesToYouTube(show)).
 				Clicked() {
@@ -457,70 +615,207 @@ func (w *Workspace) episodeCard(c *ui.Context, show p.Show, rows []episodeRow, h
 			}
 		}
 	})
-	w.episodeTable(c, rows)
-}
-
-// episodeTable lists the merged episode rows: date above a title that links to
-// its YouTube video, the duration at the end.
-func (w *Workspace) episodeTable(c *ui.Context, rows []episodeRow) {
-	d := tokens(c)
 	if len(rows) == 0 {
 		empty := "No episodes to show yet."
 		if w.checking {
 			empty = "Loading episodes…"
 		}
-		ui.Text(c, empty).TextColor(d.fgSoft)
+		typeBody.set(c, ui.Text(c, empty)).TextColor(d.fgFaint).Margin(d.md, 0, 0, 0)
 		return
 	}
-	w.episodeList.Key = func(index int) any { return rows[index].key }
-	ui.List(c, &w.episodeList, len(rows), func(index int) {
-		row := rows[index]
-		// Rows are split by hairlines, as the Dashboard's panel rows.
-		tile := ui.Row(c.Key(row.key)).
-			FillWidth().
-			Padding(d.lg, 0).
-			Gap(d.lg).
-			AlignItems(ui.Center)
-		if index > 0 {
-			tile.Border(1, d.line).BorderWidth(1, 0, 0, 0)
-		}
-		tile.Children(func() {
-			ui.Column(c).Grow(1).MinWidth(0).Gap(d.xs).Children(func() {
-				if meta := row.meta(); meta != "" {
-					ui.Text(c, meta).TextColor(d.fgSoft).SingleLine()
-				}
-				var title ui.Element
-				if row.source != "" {
-					title = ui.Link(c, row.title, row.source).
-						Label("Open " + row.title + " on YouTube").
-						TextColor(d.fg)
-				} else {
-					title = ui.Text(c, row.title)
-				}
-				startAligned(c, typeFeatureTitle.set(c, title).MaxLines(titleLines-1).AlignSelf(ui.Start))
-				if row.reason != "" {
-					startAligned(c, ui.Text(c, row.reason).TextColor(d.dangerText))
-				}
-			})
-			ui.Text(c, duration(row.duration)).
-				Shrink(0).
-				FontFeatures("tnum").
-				TextColor(d.fgSoft)
+	ui.Row(c).
+		FillWidth().
+		Gap(columnGap).
+		Padding(d.md, 0, d.sm, 0).
+		Border(1, d.edge).
+		BorderWidth(0, 0, 1, 0).
+		Children(func() {
+			column := func(label string) ui.Element {
+				return typeColumn.set(c, ui.Text(c, label)).TextColor(d.fgFaint).SingleLine()
+			}
+			column("Title").Grow(1)
+			column("Released").Width(releasedColumn).Shrink(0)
+			column("Duration").Width(durationColumn).Shrink(0).TextAlign(ui.End)
 		})
+	w.episodeTable(c, groupEpisodes(rows))
+}
+
+// episodeLine is one line of the episode table: a group's label, or a row.
+type episodeLine struct {
+	group string
+	row   episodeRow
+}
+
+// The episode table's groups, in their order.
+const (
+	groupMoving = iota
+	groupNotImported
+	groupImported
+)
+
+// episodeGroupLabels name the groups in their order.
+var episodeGroupLabels = [...]string{
+	groupMoving:      "In progress",
+	groupNotImported: "Not imported",
+	groupImported:    "Imported",
+}
+
+// episodeGroup is where a row belongs: still on its way, not imported, or on
+// Listenbox.
+func episodeGroup(row episodeRow) int {
+	switch {
+	case row.reason != "" || row.phase == s.Failed() || row.phase == s.Skipped():
+		return groupNotImported
+	case row.phase.Active() || row.phase == s.Queued():
+		return groupMoving
+	}
+	return groupImported
+}
+
+// groupEpisodes leads with the recordings still on their way, then those not
+// imported, then the episodes on Listenbox in the API's order. Labels show
+// only when there is more than one group.
+func groupEpisodes(rows []episodeRow) []episodeLine {
+	var groups [len(episodeGroupLabels)][]episodeRow
+	for _, row := range rows {
+		group := episodeGroup(row)
+		groups[group] = append(groups[group], row)
+	}
+	present := 0
+	for _, group := range groups {
+		if len(group) > 0 {
+			present++
+		}
+	}
+	lines := make([]episodeLine, 0, len(rows)+len(groups))
+	for index, group := range groups {
+		if len(group) > 0 && present > 1 {
+			lines = append(lines, episodeLine{group: episodeGroupLabels[index]})
+		}
+		for _, row := range group {
+			lines = append(lines, episodeLine{row: row})
+		}
+	}
+	return lines
+}
+
+// episodeTable lists the grouped rows: a title that links to its YouTube
+// video, with its state beside it, then its release date and its duration in
+// their columns.
+func (w *Workspace) episodeTable(c *ui.Context, lines []episodeLine) {
+	d := tokens(c)
+	w.episodeList.Key = func(index int) any {
+		if lines[index].group != "" {
+			return "group:" + lines[index].group
+		}
+		return lines[index].row.key
+	}
+	ui.List(c, &w.episodeList, len(lines), func(index int) {
+		line := lines[index]
+		if line.group != "" {
+			typeColumn.set(c, ui.Text(c.Key("group:"+line.group), line.group)).
+				TextColor(d.fgFaint).
+				Padding(d.lg, 0, d.xs, 0)
+			return
+		}
+		episodeTile(c, line.row, index > 0 && lines[index-1].group == "")
 	}).Grow(1).MinHeight(0).Label("Episode list")
 }
 
-// meta is the line above an episode title: its release date and any state
-// other than published.
-func (row episodeRow) meta() string {
-	var parts []string
+// episodeTile is one episode's row, ruled from the row above it.
+func episodeTile(c *ui.Context, row episodeRow, ruled bool) {
+	d := tokens(c)
+	tile := ui.Row(c.Key(row.key)).
+		FillWidth().
+		Padding(episodeRowPad, 0).
+		Gap(columnGap).
+		AlignItems(ui.Center)
+	if ruled {
+		tile.Border(1, d.line).BorderWidth(1, 0, 0, 0)
+	}
+	tile.Children(func() {
+		ui.Column(c).Grow(1).MinWidth(0).Gap(stackGap).Children(func() {
+			episodeTitle(c, row)
+			if row.reason != "" {
+				startAligned(c, typeSmall.set(c, ui.Text(c, row.reason)).TextColor(d.dangerText))
+			}
+		})
+		ui.Row(c).Width(releasedColumn).Shrink(0).Children(func() {
+			episodeReleased(c, row)
+		})
+		typeBody.set(c, ui.Text(c, duration(row.duration))).
+			Width(durationColumn).
+			Shrink(0).
+			TextAlign(ui.End).
+			FontFeatures("tnum").
+			TextColor(d.fgSoft)
+	})
+}
+
+// episodeTitle links an episode's title to its YouTube video when it has one.
+func episodeTitle(c *ui.Context, row episodeRow) {
+	var title ui.Element
+	if row.source != "" {
+		title = ui.Link(c, row.title, row.source).
+			Label("Open " + row.title + " on YouTube").
+			TextColor(tokens(c).fg)
+	} else {
+		title = ui.Text(c, row.title)
+	}
+	startAligned(c, typeBody.set(c, title).SingleLine().Shrink(1).MinWidth(0))
+}
+
+// episodeReleased fills the Released column: a recording's state while it
+// is on its way or an episode's when it is not published, led by the
+// activity dot while it moves, and otherwise its release date.
+func episodeReleased(c *ui.Context, row episodeRow) {
+	d := tokens(c)
+	if state := row.state(); state != "" {
+		ui.Row(c).Gap(markGap).AlignItems(ui.Center).MinWidth(0).Children(func() {
+			if row.phase.Active() {
+				activityMark(c)
+			}
+			typeSmall.set(c, ui.Text(c, state)).TextColor(d.fgSoft).FontFeatures("tnum").SingleLine()
+		})
+		return
+	}
 	if row.published != nil {
-		parts = append(parts, time.UnixMilli(*row.published).Local().Format("Jan 2, 2006"))
+		typeBody.set(c, ui.Text(c, time.UnixMilli(*row.published).Local().Format("Jan 2, 2006"))).
+			FontFeatures("tnum").
+			TextColor(d.fgSoft).
+			SingleLine()
+	}
+}
+
+// phaseLabels say where a recording on its way is.
+var phaseLabels = map[s.Phase]string{
+	s.Queued():           "Queued",
+	s.Resolving():        "Checking",
+	s.Downloading():      "Downloading",
+	s.WaitingToPrepare(): "Waiting",
+	s.Preparing():        "Preparing",
+	s.WaitingToUpload():  "Waiting",
+	s.Uploading():        "Uploading",
+	s.Publishing():       "Publishing",
+	s.Retrying():         "Retrying",
+}
+
+// state is what a row says beside its title: where a recording is on its
+// way, or an episode's status when it is not published.
+func (row episodeRow) state() string {
+	if row.phase == s.Uploading() && row.uploadTotal > 0 {
+		return fmt.Sprintf("Uploading · %d%%", row.uploaded*100/row.uploadTotal)
+	}
+	if label, moving := phaseLabels[row.phase]; moving {
+		return label
+	}
+	if row.phase != (s.Phase{}) {
+		return ""
 	}
 	if row.status != "" && row.status != string(p.EpisodeStatusPublished) {
-		parts = append(parts, strings.ToUpper(row.status[:1])+row.status[1:])
+		return strings.ToUpper(row.status[:1]) + row.status[1:]
 	}
-	return strings.Join(parts, " · ")
+	return ""
 }
 
 func sourceKindLabel(kind p.ShowSourceKind) string {
@@ -530,11 +825,41 @@ func sourceKindLabel(kind p.ShowSourceKind) string {
 	return "Audio"
 }
 
-func (w *Workspace) importForm(c *ui.Context) {
+// pageHeading is a screen's title over a line that says what it is for.
+func pageHeading(c *ui.Context, title, purpose string) {
 	d := tokens(c)
-	typePageTitle.set(c, ui.Text(c, "Import from YouTube"))
-	ui.Text(c, "Create a podcast from a playlist or channel.").TextColor(d.fgSoft)
-	card(c, func() { w.importFields(c) })
+	ui.Column(c).Gap(d.xs).Children(func() {
+		typeScreenTitle.set(c, ui.Text(c, title))
+		if purpose != "" {
+			typeBody.set(c, ui.Text(c, purpose)).TextColor(d.fgSoft)
+		}
+	})
+}
+
+// section is one part of a flat page: a hairline over it, its heading, then
+// its fields.
+func section(c *ui.Context, heading string, content func()) {
+	d := tokens(c)
+	ui.Column(c).
+		FillWidth().
+		Gap(d.md).
+		Padding(d.xl, 0, 0, 0).
+		Margin(d.xl, 0, 0, 0).
+		Border(1, d.line).
+		BorderWidth(1, 0, 0, 0).
+		Children(func() {
+			if heading != "" {
+				typeHeading.set(c, ui.Text(c, heading))
+			}
+			content()
+		})
+}
+
+func (w *Workspace) importForm(c *ui.Context) {
+	ui.Column(c).FillWidth().MaxWidth(formWidth).Children(func() {
+		pageHeading(c, "Import from YouTube", "Create a podcast from a playlist or channel.")
+		w.importFields(c)
+	})
 }
 
 // channelScopeText tells the creator which of a channel's recordings the
@@ -554,33 +879,38 @@ func channelScopeText(scope s.ChannelScope) string {
 	return ""
 }
 
-// importFields is the import card: the source, its format, the owning team,
+// importFields is the import form: the source, its format, the owning team,
 // preparation progress and the actions.
 //
-//nolint:cyclop // Render the import form and its mutually exclusive preparation states together.
+//nolint:cyclop,funlen // Render the import form and its mutually exclusive preparation states together.
 func (w *Workspace) importFields(c *ui.Context) {
 	d := tokens(c)
-	textField(c, &w.importSource).
-		Label("YouTube URL").
-		Placeholder("Paste a YouTube URL").
-		FillWidth().
-		Disabled(w.creating)
-	switch scope := s.ChannelImportScope(w.importSource); scope {
-	case s.ChannelUploads, s.ChannelVideos:
-		ui.Text(c, channelScopeText(scope)).TextColor(d.fgSoft)
-	case s.ChannelShorts:
-		ui.Text(c, channelScopeText(scope)).TextColor(d.dangerText)
-	case s.NotChannel:
-	}
-	ui.Row(c).Gap(d.lg).Children(func() {
-		ui.Radio(c, &w.importKind, p.ShowSourceKindAudio, "Audio").Disabled(w.creating)
-		ui.Radio(c, &w.importKind, p.ShowSourceKindVideo, "Video").Disabled(w.creating)
-	})
-	typeLabel.set(c, ui.Text(c, "Import into team"))
-	ui.Scroll(c).MaxHeight(menuListHeight).Gap(d.xs).Children(func() {
-		for _, team := range w.catalog.Teams {
-			ui.Radio(c.Key(team.Id), &w.importTeam, team.Id, team.Name).Disabled(w.creating)
+	section(c, "YouTube URL", func() {
+		textField(c, &w.importSource).
+			Label("YouTube URL").
+			Placeholder("Paste a playlist or channel URL").
+			FillWidth().
+			Disabled(w.creating)
+		switch scope := s.ChannelImportScope(w.importSource); scope {
+		case s.ChannelUploads, s.ChannelVideos:
+			typeSmall.set(c, ui.Text(c, channelScopeText(scope))).TextColor(d.fgSoft)
+		case s.ChannelShorts:
+			typeSmall.set(c, ui.Text(c, channelScopeText(scope))).TextColor(d.dangerText)
+		case s.NotChannel:
 		}
+	})
+	section(c, "Format", func() {
+		ui.Row(c).Gap(d.xl).Children(func() {
+			ui.Radio(c, &w.importKind, p.ShowSourceKindAudio, "Audio").Disabled(w.creating)
+			ui.Radio(c, &w.importKind, p.ShowSourceKindVideo, "Video").Disabled(w.creating)
+		})
+	})
+	section(c, "Import into team", func() {
+		ui.Scroll(c).MaxHeight(menuListHeight).Gap(d.sm).Children(func() {
+			for _, team := range w.catalog.Teams {
+				ui.Radio(c.Key(team.Id), &w.importTeam, team.Id, team.Name).Disabled(w.creating)
+			}
+		})
 	})
 	if w.creating {
 		heading := "Checking your plan…"
@@ -592,19 +922,26 @@ func (w *Workspace) importFields(c *ui.Context) {
 		case "creating_podcast":
 			heading = "Creating your podcast…"
 		}
-		ui.Progress(c, -1).FillWidth().Background(d.track)
-		typeLabel.set(c, ui.Text(c, heading))
-		if scan := w.preparation.Scan; scan != nil {
-			ui.Textf(c, "%d videos · %s estimated", scan.Videos, duration(&scan.EstimatedSeconds))
-			if scan.UnknownDurations > 0 {
-				ui.Textf(c, "%d videos have an unknown duration", scan.UnknownDurations).TextColor(d.fgSoft)
+		section(c, "", func() {
+			typeHeading.set(c, ui.Text(c, heading))
+			progressLine(c, -1, heading)
+			if scan := w.preparation.Scan; scan != nil {
+				typeSmall.set(c, ui.Textf(c, "%d videos · %s estimated", scan.Videos, duration(&scan.EstimatedSeconds))).
+					FontFeatures("tnum").
+					TextColor(d.fgSoft)
+				if scan.UnknownDurations > 0 {
+					typeSmall.set(c, ui.Textf(c, "%d videos have an unknown duration", scan.UnknownDurations)).
+						TextColor(d.fgSoft)
+				}
 			}
-		}
-		if remaining := w.preparation.VideoRemainingSeconds; remaining != nil {
-			ui.Textf(c, "%s of video storage available", duration(remaining)).TextColor(d.fgSoft)
-		}
+			if remaining := w.preparation.VideoRemainingSeconds; remaining != nil {
+				typeSmall.set(c, ui.Textf(c, "%s of video storage available", duration(remaining))).
+					FontFeatures("tnum").
+					TextColor(d.fgSoft)
+			}
+		})
 	}
-	ui.Row(c).Gap(d.md).Children(func() {
+	ui.Row(c).Gap(d.sm).Margin(d.xl, 0, 0, 0).Children(func() {
 		if primaryAction(c, "Import",
 			w.creating || strings.TrimSpace(w.importSource) == "" || w.importTeam == "").
 			Clicked() {
@@ -620,55 +957,58 @@ func (w *Workspace) importFields(c *ui.Context) {
 }
 
 func (w *Workspace) settings(c *ui.Context) {
-	ui.Row(c).AlignItems(ui.Center).Children(func() {
-		typePageTitle.set(c, ui.Text(c, "Settings")).Grow(1)
-		if button(c, "Done").Disabled(w.cookieBusy).Clicked() {
-			w.settingsOpen = false
+	ui.Column(c).FillWidth().MaxWidth(formWidth).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+			typeScreenTitle.set(c, ui.Text(c, "Settings")).Grow(1)
+			if button(c, "Done").Disabled(w.cookieBusy).Clicked() {
+				w.settingsOpen = false
+			}
+		})
+		section(c, "YouTube", func() { w.cookieSettings(c) })
+		if updatesSupported() {
+			section(c, "Updates", func() { w.updateSettings(c) })
 		}
 	})
-	card(c, func() { w.cookieSettings(c) })
-	if updatesSupported() {
-		card(c, func() { w.updateSettings(c) })
-	}
 }
 
-// cookieSettings is the YouTube card: why cookies, the guide, the editor and
-// its actions.
+// cookieSettings is the YouTube section: why cookies, the guide, the editor
+// and its actions.
 func (w *Workspace) cookieSettings(c *ui.Context) {
 	d := tokens(c)
-	typeTitle.set(c, ui.Text(c, "YouTube"))
 	ui.Column(c).Gap(d.xs).Children(func() {
-		ui.Text(c, "If YouTube asks you to sign in, add cookies from a private browser session to co"+
-			"ntinue importing.").
-			TextColor(d.fgSoft)
-		ui.Text(c, "Cookies stay on this computer and are shared with the Listenbox CLI. "+
-			"Keep them private, like a password.").TextColor(d.fgSoft)
+		typeBody.set(c, ui.Text(c, "If YouTube asks you to sign in, add cookies from a private browser session "+
+			"to continue importing.")).TextColor(d.fgSoft)
+		typeBody.set(c, ui.Text(c, "Cookies stay on this computer and are shared with the Listenbox CLI. "+
+			"Keep them private, like a password.")).TextColor(d.fgSoft)
 	})
 	if button(c, "How to export YouTube cookies").AlignSelf(ui.Start).Clicked() {
 		c.OpenURL(s.CookieGuideURL)
 	}
-	typeLabel.set(c, ui.Text(c, "YouTube cookies"))
-	label := "Paste a Netscape cookies.txt export, including the header line."
-	if w.cookieSaved {
-		label = "A session is saved. Pasting a new export replaces it."
-	}
-	ui.Text(c, label).TextColor(d.fgSoft)
+	ui.Column(c).FillWidth().Gap(d.xs).Margin(d.sm, 0, 0, 0).Children(func() {
+		typeHeading.set(c, ui.Text(c, "YouTube cookies"))
+		label := "Paste a Netscape cookies.txt export, including the header line."
+		if w.cookieSaved {
+			label = "A session is saved. Pasting a new export replaces it."
+		}
+		typeSmall.set(c, ui.Text(c, label)).TextColor(d.fgSoft)
+	})
 	ui.TextArea(c.Key(w.cookieEditor), &w.cookieInput).
 		Placeholder("Paste the complete Netscape cookies.txt export here").
 		Label("YouTube cookies").
 		FillWidth().
-		Height(cookieEditorHeight).
-		Radius(controlRadius).
-		Background(d.control).
-		Padding(d.md, fieldInset).
+		Height(cookieEditor).
+		Radius(radiusControl).
+		Background(d.well).
+		Border(0, ui.Transparent).
+		Padding(d.sm, fieldInset).
 		Disabled(w.cookieBusy)
 	if w.cookieError != "" {
-		ui.Text(c, w.cookieError).TextColor(d.dangerText)
+		typeSmall.set(c, ui.Text(c, w.cookieError)).TextColor(d.dangerText)
 	}
 	if w.cookieMessage != "" {
-		ui.Text(c, w.cookieMessage).TextColor(d.fgSoft)
+		typeSmall.set(c, ui.Text(c, w.cookieMessage)).TextColor(d.fgSoft)
 	}
-	ui.Row(c).Gap(d.md).Children(func() {
+	ui.Row(c).Gap(d.sm).Children(func() {
 		if primaryAction(c, "Save cookies", w.cookieBusy).Clicked() {
 			w.saveCookies(false)
 		}
@@ -688,16 +1028,14 @@ func (w *Workspace) quitHUD(c *ui.Context) {
 	d := tokens(c)
 	ui.Overlay(c, func() {
 		ui.Box(c).Fill().Center().Children(func() {
-			overlay(ui.Column(c).
+			floating(c, ui.Column(c).
 				Width(hudWidth).
 				Padding(d.xl).
-				Gap(d.md).
-				Radius(radiusSheet).
-				Background(d.sheet).
-				Border(1, d.line)).
+				Gap(d.xs).
+				Radius(radiusSheet)).
 				Children(func() {
-					typeTitle.set(c, ui.Text(c, "Finishing up…"))
-					ui.Text(c, "Saving progress and stopping active work.")
+					typeHeading.set(c, ui.Text(c, "Finishing up…"))
+					typeBody.set(c, ui.Text(c, "Saving progress and stopping active work.")).TextColor(d.fgSoft)
 				})
 		})
 	})
