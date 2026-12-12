@@ -885,7 +885,7 @@ func channelScopeText(scope s.ChannelScope) string {
 //nolint:cyclop,funlen // Render the import form and its mutually exclusive preparation states together.
 func (w *Workspace) importFields(c *ui.Context) {
 	d := tokens(c)
-	section(c, "YouTube URL", func() {
+	section(c, "Source", func() {
 		textField(c, &w.importSource).
 			Label("YouTube URL").
 			Placeholder("Paste a playlist or channel URL").
