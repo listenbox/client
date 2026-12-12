@@ -38,7 +38,8 @@ arguments.
 | `listenbox youtube sync [--show SLUG] [--watch]` | Sync all eligible YouTube shows across all teams, or one saved source. |
 | `listenbox shows delete --show SLUG --yes` | Delete a podcast. |
 | `listenbox episodes list --show SLUG [--limit N]` | List episode IDs across all pages. |
-| `listenbox episodes create --show SLUG --title TITLE --file FILE [--description TEXT] [--publication MODE]` | Upload a recording as a draft or publish it when ready. |
+| `listenbox episodes create --show SLUG --title TITLE --file FILE [--description TEXT] [--transcript TEXT \| --transcript-file FILE] [--publication MODE]` | Upload a recording as a draft or publish it when ready. |
+| `listenbox episodes update --episode ID [--title TITLE] [--description TEXT] [--transcript TEXT \| --transcript-file FILE]` | Update supplied episode fields; omitted metadata is preserved. |
 | `listenbox episodes delete --episode ID --yes` | Delete an episode. |
 | `listenbox members list [--show SLUG]` | List members and pending invitations. |
 | `listenbox members invite --email EMAIL --role ROLE [--show SLUG]` | Invite a team or podcast member. |
@@ -54,6 +55,10 @@ arguments.
   Description whitespace is trimmed; `--description ""` clears it.
 - `MODE` is `draft` or `publish`. Uploads accept `.mp3`, `.m4a`, `.wav`,
   `.flac`, `.mp4`, `.m4v`, and `.mov`.
+- `episodes update` requires at least one of `--title`, `--description`,
+  `--transcript`, or `--transcript-file`. Pass `--transcript ""` or
+  `--description ""` to clear that field. Transcripts may be plain text, WebVTT,
+  or SRT and are published in the episode's RSS feed via `<podcast:transcript>`.
 - `ROLE` is `read` or `write`. Omit `--show` to manage team membership.
 - `--limit` controls the episode page size (1–500, default 100), not the total
   number of results.

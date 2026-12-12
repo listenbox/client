@@ -980,6 +980,42 @@ paths:
           description: The API key creator is no longer the show owner.
         "404":
           description: Show deletion run not found.
+  /s/episodes/{episode_id}:
+    put:
+      description: Atomically update the supplied episode fields, including its manual
+        transcript. Requires episode:update and current write access. Omitted
+        fields are preserved; an empty description or transcript clears it.
+        Replaying a request is safe.
+      operationId: updateEpisode
+      parameters:
+        - name: episode_id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/EpisodeID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateEpisode"
+      security:
+        - ApiKeyAuth: []
+      responses:
+        "204":
+          description: Episode updated.
+        "400":
+          description: "400"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErr"
+        "401":
+          description: Missing or invalid token.
+        "403":
+          description: Missing episode:update scope or write access.
+        "404":
+          description: Episode not found.
   /s/episodes/{episode_id}/deletions:
     post:
       operationId: createEpisodeDeletion
@@ -2846,6 +2882,27 @@ components:
             - event
             - data
           additionalProperties: false
+    EpisodeTranscript:
+      type: string
+      maxLength: 2000000
+      description: Optional manual episode transcript as plain text, WebVTT, or SRT.
+        Surrounding whitespace is trimmed; an empty string clears it.
+      pattern: ^[^\x00]*$
+    UpdateEpisode:
+      description: Provide at least one field. Omitted fields are preserved.
+      type: object
+      properties:
+        title:
+          $ref: "#/components/schemas/NonEmptyString"
+        description:
+          type: string
+          maxLength: 100000
+          description: Surrounding whitespace is trimmed; an empty string clears the
+            description.
+          pattern: ^[^\x00]*$
+        transcript:
+          $ref: "#/components/schemas/EpisodeTranscript"
+      additionalProperties: false
     EpisodeDeletionProgressEvent:
       type: object
       properties:
@@ -3692,6 +3749,8 @@ components:
           $ref: "#/components/schemas/NonEmptyString"
         description:
           $ref: "#/components/schemas/NonEmptyString"
+        transcript:
+          $ref: "#/components/schemas/EpisodeTranscript"
         thumbnail_url:
           type: string
           format: uri
@@ -3759,6 +3818,8 @@ components:
           $ref: "#/components/schemas/NonEmptyString"
         description:
           type: string
+        transcript:
+          $ref: "#/components/schemas/EpisodeTranscript"
         thumbnail_url:
           type: string
           format: uri
@@ -3818,6 +3879,8 @@ components:
       properties:
         description:
           type: string
+        transcript:
+          $ref: "#/components/schemas/EpisodeTranscript"
         thumbnail_url:
           type: string
           format: uri
@@ -3889,6 +3952,8 @@ components:
           $ref: "#/components/schemas/EpisodeStatus"
         description:
           type: string
+        transcript:
+          $ref: "#/components/schemas/EpisodeTranscript"
         link:
           type: string
           format: uri

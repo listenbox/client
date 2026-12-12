@@ -19,6 +19,7 @@ import (
 type EpisodeCreate struct {
 	Show, Title, File string
 	Description       *string
+	Transcript        *string
 	Publication       p.EpisodePublication
 }
 type episodeResume struct {
@@ -148,6 +149,7 @@ func (api *API) uploadEpisodeSource(
 			ByteLength:   record.FileByteLength,
 			SourceSha256: record.FileSHA256,
 			Description:  args.Description,
+			Transcript:   args.Transcript,
 		},
 		&session,
 	); err != nil {

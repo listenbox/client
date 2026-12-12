@@ -43,7 +43,7 @@ func (app *application) showCommands() *cobra.Command {
 		RunE: app.updateShow,
 	}
 	for _, name := range []string{
-		showFlag, titleFlag, slugFlag, "description", "artwork", "image",
+		showFlag, titleFlag, slugFlag, descriptionFlag, "artwork", "image",
 		"apple-podcasts-url", "spotify-url", contactEmailFlag,
 	} {
 		update.Flags().String(name, "", name)
@@ -254,7 +254,7 @@ func showUpdateMetadata(c *cobra.Command) (p.UpdateShow, error) {
 	return p.UpdateShow{
 		Title:            title,
 		Slug:             slug,
-		Description:      optionalFlag(c, "description"),
+		Description:      optionalFlag(c, descriptionFlag),
 		ApplePodcastsUrl: optionalFlag(c, "apple-podcasts-url"),
 		SpotifyUrl:       optionalFlag(c, "spotify-url"),
 		ContactEmail:     optionalFlag(c, contactEmailFlag),
