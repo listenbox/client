@@ -65,7 +65,7 @@ func (app *application) showCommands() *cobra.Command {
 	deleteCommand.Flags().String(showFlag, "", "Podcast slug")
 	deleteCommand.Flags().Bool("yes", false, "Confirm deletion")
 	_ = deleteCommand.MarkFlagRequired(showFlag)
-	shows.AddCommand(list, create, update, order, deleteCommand)
+	shows.AddCommand(list, create, update, order, app.analyticsCommand(), deleteCommand)
 	return shows
 }
 

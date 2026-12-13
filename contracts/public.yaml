@@ -694,6 +694,54 @@ paths:
             in this show.
         "423":
           $ref: "#/components/responses/YouTubeSyncStoppedResponse"
+  /s/shows/{show_slug}/analytics:
+    get:
+      description: Read IAB v2.3-aligned download and podcast consumer analytics for
+        an accessible show over a UTC date range (inclusive from, exclusive to;
+        max 366 UTC days; defaults to the last 30 UTC days through today).
+        Includes previous-period comparison, daily trend, top episodes,
+        published episode release dates, countries and regions, listening apps,
+        and device categories. Requires show:read.
+      operationId: getShowAnalytics
+      parameters:
+        - name: show_slug
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/ShowSlug"
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date
+            description: Inclusive UTC start date (YYYY-MM-DD). Supply together with to.
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date
+            description: Exclusive UTC end date (YYYY-MM-DD). Supply together with from.
+      security:
+        - ApiKeyAuth: []
+      responses:
+        "200":
+          description: "200"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ShowAnalytics"
+        "400":
+          description: "400"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErr"
+        "401":
+          description: Missing or invalid token.
+        "403":
+          description: API key is missing the show:read scope.
+        "404":
+          description: Show was not found for the API key user.
   /s/shows/{show_slug}/episodes:
     get:
       description: Lists every episode for an accessible show in source order when
@@ -2558,6 +2606,311 @@ components:
       required:
         - episode_ids
       additionalProperties: false
+    FeedID:
+      type: string
+      pattern: ^lb_
+    ShowFeedKind:
+      type: string
+      enum:
+        - audio
+        - video
+    ShowAnalyticsDaily:
+      type: object
+      properties:
+        day:
+          type: string
+          format: date
+          description: UTC calendar day (YYYY-MM-DD).
+        downloads:
+          minimum: 0
+          type: integer
+          format: int64
+        podcast_consumers:
+          minimum: 0
+          type: integer
+          format: int64
+      required:
+        - day
+        - downloads
+        - podcast_consumers
+      additionalProperties: false
+    ShowAnalyticsEpisode:
+      type: object
+      properties:
+        episode_id:
+          $ref: "#/components/schemas/EpisodeID"
+        title:
+          $ref: "#/components/schemas/NonEmptyString"
+        republished_at:
+          $ref: "#/components/schemas/UnixMillis"
+        downloads:
+          minimum: 0
+          type: integer
+          format: int64
+        podcast_consumers:
+          minimum: 0
+          type: integer
+          format: int64
+      required:
+        - episode_id
+        - title
+        - downloads
+        - podcast_consumers
+      additionalProperties: false
+    ShowAnalyticsPublishedEpisode:
+      type: object
+      properties:
+        episode_id:
+          $ref: "#/components/schemas/EpisodeID"
+        title:
+          $ref: "#/components/schemas/NonEmptyString"
+        published_at:
+          $ref: "#/components/schemas/UnixMillis"
+      required:
+        - episode_id
+        - title
+        - published_at
+      additionalProperties: false
+    ShowAnalyticsRegion:
+      type: object
+      properties:
+        region:
+          $ref: "#/components/schemas/NonEmptyString"
+        downloads:
+          minimum: 0
+          type: integer
+          format: int64
+        podcast_consumers:
+          minimum: 0
+          type: integer
+          format: int64
+      required:
+        - region
+        - downloads
+        - podcast_consumers
+      additionalProperties: false
+    ShowAnalyticsCountry:
+      type: object
+      properties:
+        country_code:
+          type: string
+          pattern: ^[A-Z]{2}$
+        downloads:
+          minimum: 0
+          type: integer
+          format: int64
+        podcast_consumers:
+          minimum: 0
+          type: integer
+          format: int64
+        regions:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShowAnalyticsRegion"
+          minItems: 0
+      required:
+        - country_code
+        - downloads
+        - podcast_consumers
+        - regions
+      additionalProperties: false
+    ShowAnalyticsApp:
+      type: object
+      properties:
+        app:
+          $ref: "#/components/schemas/NonEmptyString"
+        downloads:
+          minimum: 0
+          type: integer
+          format: int64
+        podcast_consumers:
+          minimum: 0
+          type: integer
+          format: int64
+      required:
+        - app
+        - downloads
+        - podcast_consumers
+      additionalProperties: false
+    ShowAnalyticsDeviceCategory:
+      type: string
+      enum:
+        - mobile
+        - computer
+        - smart_speaker
+        - smart_tv
+        - watch
+        - auto
+      description: OPAWG-classified listener device category.
+    ShowAnalyticsDevice:
+      type: object
+      properties:
+        device:
+          $ref: "#/components/schemas/ShowAnalyticsDeviceCategory"
+        downloads:
+          minimum: 0
+          type: integer
+          format: int64
+        podcast_consumers:
+          minimum: 0
+          type: integer
+          format: int64
+      required:
+        - device
+        - downloads
+        - podcast_consumers
+      additionalProperties: false
+    ShowAnalyticsFeed:
+      type: object
+      properties:
+        feed_id:
+          $ref: "#/components/schemas/FeedID"
+        kind:
+          $ref: "#/components/schemas/ShowFeedKind"
+        title:
+          $ref: "#/components/schemas/NonEmptyString"
+        downloads:
+          minimum: 0
+          type: integer
+          format: int64
+        podcast_consumers:
+          minimum: 0
+          type: integer
+          format: int64
+        previous_downloads:
+          minimum: 0
+          type: integer
+          format: int64
+        previous_podcast_consumers:
+          minimum: 0
+          type: integer
+          format: int64
+        daily:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShowAnalyticsDaily"
+          minItems: 1
+          maxItems: 366
+        episodes:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShowAnalyticsEpisode"
+          minItems: 0
+        published_episodes:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShowAnalyticsPublishedEpisode"
+          minItems: 0
+        countries:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShowAnalyticsCountry"
+          minItems: 0
+        unattributed_country_downloads:
+          minimum: 0
+          type: integer
+          format: int64
+        apps:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShowAnalyticsApp"
+          minItems: 0
+        unattributed_app_downloads:
+          minimum: 0
+          type: integer
+          format: int64
+        devices:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShowAnalyticsDevice"
+          minItems: 0
+        unattributed_device_downloads:
+          minimum: 0
+          type: integer
+          format: int64
+      required:
+        - feed_id
+        - kind
+        - title
+        - downloads
+        - podcast_consumers
+        - previous_downloads
+        - previous_podcast_consumers
+        - daily
+        - episodes
+        - published_episodes
+        - countries
+        - unattributed_country_downloads
+        - apps
+        - unattributed_app_downloads
+        - devices
+        - unattributed_device_downloads
+      additionalProperties: false
+    SHA256Hex:
+      type: string
+      pattern: ^[a-f0-9]{64}$
+    ShowAnalyticsFilterSet:
+      type: object
+      properties:
+        id:
+          minimum: 1
+          type: integer
+          format: int64
+        methodology_version:
+          $ref: "#/components/schemas/NonEmptyString"
+        sha256:
+          $ref: "#/components/schemas/SHA256Hex"
+        activated_at:
+          $ref: "#/components/schemas/UnixMillis"
+      required:
+        - id
+        - methodology_version
+        - sha256
+        - activated_at
+      additionalProperties: false
+    ShowAnalytics:
+      description: IAB v2.3-aligned download and podcast consumer analytics for one
+        show across a UTC date range, with supplemental episode, geography, app,
+        and device breakdowns. Listenbox is not IAB certified.
+      type: object
+      properties:
+        show:
+          $ref: "#/components/schemas/Show"
+        from:
+          type: string
+          format: date
+        to:
+          type: string
+          format: date
+        feeds:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShowAnalyticsFeed"
+          minItems: 1
+          maxItems: 2
+        filter_sets:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShowAnalyticsFilterSet"
+          minItems: 0
+        methodology_version:
+          $ref: "#/components/schemas/NonEmptyString"
+        generated_at:
+          $ref: "#/components/schemas/UnixMillis"
+        corrected_at:
+          $ref: "#/components/schemas/UnixMillis"
+        current_partial_day:
+          type: boolean
+      required:
+        - show
+        - from
+        - to
+        - feeds
+        - filter_sets
+        - methodology_version
+        - generated_at
+        - current_partial_day
+      additionalProperties: false
     EpisodePageCursor:
       type: string
       description: Opaque cursor returned by the preceding episode page.
@@ -3207,9 +3560,6 @@ components:
         - current_step
         - percent
       additionalProperties: false
-    FeedID:
-      type: string
-      pattern: ^lb_
     PublicRSSImportCompletedTerminalEvent:
       type: object
       properties:
@@ -3737,9 +4087,6 @@ components:
         - audio/flac
         - video/mp4
         - video/quicktime
-    SHA256Hex:
-      type: string
-      pattern: ^[a-f0-9]{64}$
     CreateEpisodeUploadSession:
       type: object
       properties:
