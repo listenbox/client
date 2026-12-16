@@ -18,6 +18,12 @@ components:
           description: Listenbox Dashboard origin shared by the CLI and desktop.
           format: uri
           pattern: ^https?://\S+$
+        kaput_origin:
+          type: string
+          description: kaput server origin the desktop app reports its errors and crashes
+            to; none are reported without it.
+          format: uri
+          pattern: ^https?://\S+$
       required:
         - api_origin
         - dashboard_origin

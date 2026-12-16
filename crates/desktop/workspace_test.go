@@ -44,7 +44,7 @@ func desktopTest(t *testing.T, config s.Config, start bool) *desktopHarness {
 		h.w.started = true
 		h.w.loaded = true
 	}
-	t.Cleanup(func() { h.w.cancel(); _ = h.w.tasks.Wait(); _ = h.w.client.Close() })
+	t.Cleanup(func() { h.w.cancel(); _ = h.w.tasks.Wait(); h.w.reporter.shutdown(); _ = h.w.client.Close() })
 	h.screen = ui.NewTester(h.w.view, 1080, 760)
 	return h
 }

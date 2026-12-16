@@ -35,7 +35,9 @@ func BuildVersion() string {
 type Config struct {
 	APIOrigin       string `json:"api_origin"       yaml:"api_origin"`
 	DashboardOrigin string `json:"dashboard_origin" yaml:"dashboard_origin"`
-	Directory       string `json:"-"                yaml:"-"`
+	// KaputOrigin is the kaput server the desktop app reports its errors and crashes to: none when empty.
+	KaputOrigin string `json:"kaput_origin,omitempty" yaml:"kaput_origin,omitempty"`
+	Directory   string `json:"-"                      yaml:"-"`
 }
 
 const (
@@ -83,6 +85,10 @@ func LoadConfigIn(explicit, directory string) (Config, error) {
 		DashboardOrigin: "https://web.listenbox.app",
 		Directory:       directory,
 	}
+	// Only release builds report on their own: a development or test run names its kaput server, if any.
+	if Production == "1" {
+		config.KaputOrigin = "https://kaput.listenbox.app"
+	}
 	path := explicit
 	if path == "" {
 		path = filepath.Join(directory, "config.yaml")
@@ -93,7 +99,7 @@ func LoadConfigIn(explicit, directory string) (Config, error) {
 		return Config{}, fmt.Errorf("load client config %q: %w", path, err)
 	}
 	if err == nil {
-		config.APIOrigin, config.DashboardOrigin = "", ""
+		config.APIOrigin, config.DashboardOrigin, config.KaputOrigin = "", "", ""
 		decoder := yaml.NewDecoder(bytes.NewReader(raw))
 		decoder.KnownFields(true)
 		if err := decoder.Decode(&config); err != nil {
@@ -108,11 +114,23 @@ func LoadConfigIn(explicit, directory string) (Config, error) {
 		}
 	}
 	config.Directory = directory
+	return validOrigins(config)
+}
+
+// validOrigins puts each origin the config names in its one form, and refuses one that isn't an origin.
+func validOrigins(config Config) (Config, error) {
+	var err error
 	if config.APIOrigin, err = validateOrigin(config.APIOrigin); err != nil {
 		return Config{}, fmt.Errorf("validate api_origin: %w", err)
 	}
 	if config.DashboardOrigin, err = validateOrigin(config.DashboardOrigin); err != nil {
 		return Config{}, fmt.Errorf("validate dashboard_origin: %w", err)
+	}
+	if config.KaputOrigin == "" {
+		return config, nil
+	}
+	if config.KaputOrigin, err = validateOrigin(config.KaputOrigin); err != nil {
+		return Config{}, fmt.Errorf("validate kaput_origin: %w", err)
 	}
 	return config, nil
 }

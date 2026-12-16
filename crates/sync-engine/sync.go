@@ -25,13 +25,15 @@ type Report struct {
 }
 type Engine struct {
 	Downloads *DownloadManager
-	clock     clockwork.Clock
-	anchor    time.Time
-	mu        sync.Mutex
-	journal   *Database
-	opening   chan struct{}
-	cancel    context.CancelFunc
-	sampler   errgroup.Group
+	// TransferFailed hears each transfer that failed for good, while a sync runs. Set it before the first sync.
+	TransferFailed func(error)
+	clock          clockwork.Clock
+	anchor         time.Time
+	mu             sync.Mutex
+	journal        *Database
+	opening        chan struct{}
+	cancel         context.CancelFunc
+	sampler        errgroup.Group
 }
 
 const (
@@ -467,11 +469,7 @@ func (r *syncRun) transferAdditions(
 	}
 	var errs []error
 	if len(failures) > 0 {
-		errs = append(errs, fmt.Errorf(
-			"%d transfer(s) failed: %w",
-			len(failures),
-			errors.Join(failures...),
-		))
+		errs = append(errs, &TransfersFailedError{failures})
 	}
 	if limited != nil {
 		errs = append(errs, fmt.Errorf(
@@ -514,11 +512,24 @@ func (r *syncRun) transferVideo(
 			item.Uploaded = item.UploadTotal
 		}
 	})
+	if transferErr != nil && ctx.Err() == nil && !errors.Is(transferErr, ErrRateLimited) &&
+		r.engine.TransferFailed != nil {
+		r.engine.TransferFailed(transferErr)
+	}
 	if err := r.engine.saveOutcome(ctx, r.journal, r.origin, r.slug, id); err != nil {
 		transferErr = err
 	}
 	return reason, transferErr
 }
+
+// TransfersFailedError are the transfers of one sync that failed, each told to Engine.TransferFailed as it failed.
+type TransfersFailedError struct{ failures []error }
+
+func (e *TransfersFailedError) Error() string {
+	return fmt.Sprintf("%d transfer(s) failed: %v", len(e.failures), errors.Join(e.failures...))
+}
+
+func (e *TransfersFailedError) Unwrap() []error { return e.failures }
 
 func (r *syncRun) retryVideo(
 	ctx context.Context,

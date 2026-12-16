@@ -24,6 +24,7 @@ import (
 //nolint:containedctx // The UI actor owns and cancels this entire workspace lifetime.
 type Workspace struct {
 	client                                                    *s.Client
+	reporter                                                  *errorReporter
 	post                                                      func(func())
 	quit                                                      func()
 	updater                                                   nativeUpdater
@@ -78,7 +79,7 @@ const (
 
 func newWorkspace(client *s.Client, post func(func()), quit func()) *Workspace {
 	w := &Workspace{
-		client: client, post: post, quit: quit, sidebarWidth: initialSidebarWidth,
+		client: client, reporter: newErrorReporter(client), post: post, quit: quit, sidebarWidth: initialSidebarWidth,
 		jobs: make(map[string]context.CancelFunc), paused: make(map[string]bool),
 		reports: make(map[string]s.Report),
 		artwork: make(map[string]*ui.Bitmap), artworkPending: make(map[string]bool),
@@ -166,6 +167,7 @@ func (w *Workspace) showError(err error, team string) {
 	if err == nil || errors.Is(err, context.Canceled) {
 		return
 	}
+	w.reporter.shown(err)
 	if errors.Is(err, s.ErrAuthentication) {
 		w.authorized, w.signingIn = false, false
 		w.errorText = "Your session has expired. Sign in to continue."

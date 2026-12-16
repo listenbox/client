@@ -137,6 +137,7 @@ func runDesktop(config s.Config) error {
 	if session.workspace != nil {
 		session.workspace.cancel()
 		_ = session.workspace.tasks.Wait()
+		session.workspace.reporter.shutdown()
 	}
 	if session.updater != nil {
 		session.updater.close()
@@ -253,6 +254,8 @@ func (d *desktopSession) ready() {
 			Content:       ui.View(d.workspace.view),
 		},
 	)
+	// After MyGo's own crash log, which App.Run sets up, so that the crash output is the reporter's.
+	d.workspace.reporter.keepCrashes(d.client.Config.Directory)
 	d.window.OnClose(func(event *mygo.CloseEvent) {
 		if !d.permitQuit {
 			event.PreventDefault()

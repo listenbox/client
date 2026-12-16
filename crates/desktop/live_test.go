@@ -44,6 +44,7 @@ func TestMain(m *testing.M) {
 		"live_import":                        "TestLiveImport",
 		"live_import_payment_required":       "TestLiveImportPaymentRequired",
 		"live_channel_scope":                 "TestLiveChannelScope",
+		"live_error_reports":                 "TestLiveErrorReports",
 	}
 	if len(os.Args) > 1 {
 		if name, ok := aliases[os.Args[1]]; ok {
@@ -685,4 +686,21 @@ func TestLiveImportPaymentRequired(t *testing.T) {
 	if h.w.upgradeURL != "" {
 		t.Fatal("validation retained a previous payment action")
 	}
+}
+
+// A transfer that fails is reported to kaput as it fails; the sync's summary of the failure, which the app shows, is
+// not reported again. Shutting the reporter down sends what waits at once.
+func TestLiveErrorReports(t *testing.T) {
+	t.Parallel()
+	config, _ := desktopScenarioConfig(t)
+	if config.KaputOrigin == "" {
+		t.Fatal("the scenario names no kaput server")
+	}
+	h := desktopTest(t, config, true)
+	h.waitStages(h.importStage, func() bool { return h.w.errorText != "" && len(h.w.jobs) == 0 })
+	items := h.w.client.Engine.Downloads.Snapshot()
+	if len(items) != 1 || items[0].Phase != s.Failed() {
+		t.Fatalf("refused media did not fail its transfer: %+v (%s)", items, h.w.errorText)
+	}
+	h.w.reporter.shutdown()
 }

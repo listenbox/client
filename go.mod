@@ -13,6 +13,7 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/gosimple/slug v1.15.0
 	github.com/jonboulle/clockwork v0.5.0
+	github.com/meoyawn/kaput/sdk/go v0.0.0-20261216161457-fbb238c1666a
 	github.com/pquerna/cachecontrol v0.2.0
 	github.com/spf13/cobra v1.10.2
 	github.com/tailscale/sqlite v0.0.0-20260910121735-acbe2dadf94c
