@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"image/png"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -33,6 +34,7 @@ func TestMain(m *testing.M) {
 		"live_logout_contended_lock":         "TestLiveLogoutContendedLock",
 		"live_logout_initializing":           "TestLiveLogoutInitializing",
 		"live_artwork":                       "TestLiveArtwork",
+		"live_artwork_import":                "TestLiveArtworkImport",
 		"live_server_direction":              "TestLiveServerDirection",
 		"live_episode_scrolling":             "TestLiveEpisodeScrolling",
 		"live_not_imported":                  "TestLiveNotImported",
@@ -373,6 +375,33 @@ func TestLiveArtwork(t *testing.T) {
 	})
 	if len(h.w.artworkPending) != 0 {
 		t.Fatal("decoded artwork retained an outstanding request")
+	}
+}
+
+// An import shows the source artwork as soon as the sync knows it, while the
+// podcast's episode transfers are still running.
+func TestLiveArtworkImport(t *testing.T) {
+	t.Parallel()
+	h, scenario := liveDesktop(t, false)
+	h.beginImport(scenario.Source, scenario.Team, p.ShowSourceKindAudio)
+	h.wait(func() bool {
+		show := h.w.show()
+		return show != nil && len(h.w.jobs) == 1 &&
+			value(show.ImageUrl) != "" && h.w.artwork[value(show.ImageUrl)] != nil
+	})
+	if directory := os.Getenv("DESKTOP_UI_REVIEW_DIR"); directory != "" {
+		// #nosec G703 -- The test owns the configured temporary profile and artifact paths.
+		desktopNoError(t, os.MkdirAll(directory, 0o700))
+		// #nosec G703 -- The test owns the configured temporary profile and artifact paths.
+		file, err := os.Create(filepath.Join(directory, "artwork-import.png"))
+		desktopNoError(t, err)
+		desktopNoError(t, png.Encode(file, h.screen.Image()))
+		desktopNoError(t, file.Close())
+	}
+	h.control(scenario, "release-media")
+	h.importFinished()
+	if value(h.w.show().ImageUrl) == "" {
+		t.Fatal("finished import lost its artwork")
 	}
 }
 

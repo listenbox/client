@@ -41,27 +41,34 @@ func (api *API) UploadArtworkFile(ctx context.Context, show, path string) (strin
 	return api.UploadArtwork(ctx, show, raw)
 }
 
-func (api *API) UploadSourceArtwork(ctx context.Context, show, source string) (string, error) {
+// UploadSourceArtwork retrieves a public cover and uploads it as the show's
+// artwork, returning the completed asset with its public URL.
+func (api *API) UploadSourceArtwork(ctx context.Context, show, source string) (p.ImageAsset, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, source, nil)
 	if err != nil {
-		return "", err
+		return p.ImageAsset{}, err
 	}
 	response, err := api.Do(request)
 	if err != nil {
-		return "", err
+		return p.ImageAsset{}, err
 	}
 	defer response.Body.Close()
 	raw, err := ReadBounded(response.Body, artworkDownloadLimit)
 	if err != nil {
-		return "", err
+		return p.ImageAsset{}, err
 	}
-	return api.UploadArtwork(ctx, show, raw)
+	return api.uploadArtwork(ctx, show, raw)
 }
 
 func (api *API) UploadArtwork(ctx context.Context, show string, raw []byte) (string, error) {
+	completed, err := api.uploadArtwork(ctx, show, raw)
+	return completed.Id, err
+}
+
+func (api *API) uploadArtwork(ctx context.Context, show string, raw []byte) (p.ImageAsset, error) {
 	raw, contentType, err := prepareArtwork(raw)
 	if err != nil {
-		return "", err
+		return p.ImageAsset{}, err
 	}
 	var signed p.CreatedImageUploadPresign
 	if err := api.JSON(
@@ -75,7 +82,7 @@ func (api *API) UploadArtwork(ctx context.Context, show string, raw []byte) (str
 		},
 		&signed,
 	); err != nil {
-		return "", err
+		return p.ImageAsset{}, err
 	}
 	request, err := http.NewRequestWithContext(
 		ctx,
@@ -84,17 +91,17 @@ func (api *API) UploadArtwork(ctx context.Context, show string, raw []byte) (str
 		bytes.NewReader(raw),
 	)
 	if err != nil {
-		return "", err
+		return p.ImageAsset{}, err
 	}
 	request.Header.Set("Content-Type", contentType)
 	response, err := api.Do(request)
 	if err != nil {
-		return "", err
+		return p.ImageAsset{}, err
 	}
 	_, err = ReadBounded(response.Body, errorResponseLimit)
 	response.Body.Close()
 	if err != nil {
-		return "", err
+		return p.ImageAsset{}, err
 	}
 	var completed p.ImageAsset
 	err = api.JSON(
@@ -104,7 +111,7 @@ func (api *API) UploadArtwork(ctx context.Context, show string, raw []byte) (str
 		p.CompleteImageUpload{ObjectKey: signed.ObjectKey},
 		&completed,
 	)
-	return completed.Id, err
+	return completed, err
 }
 
 func prepareArtwork(raw []byte) ([]byte, string, error) {

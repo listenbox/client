@@ -85,8 +85,37 @@ func newWorkspace(client *s.Client, post func(func()), quit func()) *Workspace {
 		artwork: make(map[string]*ui.Bitmap), artworkPending: make(map[string]bool),
 		importKind: p.ShowSourceKindAudio,
 	}
+	client.Engine.ArtworkKnown = w.artworkKnown
 	w.newLifetime()
 	return w
+}
+
+// artworkKnown shows the show's artwork as soon as its sync knows it, while
+// the show's transfers are still running. The completion refresh remains the
+// authoritative catalog update.
+func (w *Workspace) artworkKnown(slug, target string) {
+	if slug == "" || target == "" {
+		return
+	}
+	w.post(func() {
+		if w.stopping || !w.authorized {
+			return
+		}
+		if _, active := w.jobs[slug]; !active {
+			return
+		}
+		for index := range w.catalog.Shows {
+			show := &w.catalog.Shows[index]
+			if show.Slug != slug {
+				continue
+			}
+			if value(show.ImageUrl) == target {
+				return
+			}
+			show.ImageUrl = &target
+			return
+		}
+	})
 }
 
 func (w *Workspace) newLifetime() {

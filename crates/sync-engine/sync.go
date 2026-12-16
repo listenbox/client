@@ -27,13 +27,17 @@ type Engine struct {
 	Downloads *DownloadManager
 	// TransferFailed hears each transfer that failed for good, while a sync runs. Set it before the first sync.
 	TransferFailed func(error)
-	clock          clockwork.Clock
-	anchor         time.Time
-	mu             sync.Mutex
-	journal        *Database
-	opening        chan struct{}
-	cancel         context.CancelFunc
-	sampler        errgroup.Group
+	// ArtworkKnown hears the show's artwork URL as soon as a sync knows it,
+	// before the show's transfers finish, so surfaces can show it without
+	// waiting for a catalog refresh. Set it before the first sync.
+	ArtworkKnown func(showSlug, publicURL string)
+	clock        clockwork.Clock
+	anchor       time.Time
+	mu           sync.Mutex
+	journal      *Database
+	opening      chan struct{}
+	cancel       context.CancelFunc
+	sampler      errgroup.Group
 }
 
 const (
@@ -723,23 +727,35 @@ func (r *syncRun) finish(
 }
 
 func (r *syncRun) updateArtwork(ctx context.Context) error {
-	if stringValue(r.before.Show.ImageUrl) == "" && r.snapshot.ArtworkURL != "" {
-		image, err := r.api.UploadSourceArtwork(ctx, r.before.Show.Id, r.snapshot.ArtworkURL)
-		if err != nil {
-			return err
-		}
-		if err := r.api.updateSyncMetadata(
-			ctx,
-			r.slug,
-			r.collection,
-			&image,
-			nil,
-			false,
-		); err != nil {
-			return err
-		}
+	if imageURL := stringValue(r.before.Show.ImageUrl); imageURL != "" {
+		r.engine.artworkKnown(r.slug, imageURL)
+		return nil
 	}
+	if r.snapshot.ArtworkURL == "" {
+		return nil
+	}
+	image, err := r.api.UploadSourceArtwork(ctx, r.before.Show.Id, r.snapshot.ArtworkURL)
+	if err != nil {
+		return err
+	}
+	if err := r.api.updateSyncMetadata(
+		ctx,
+		r.slug,
+		r.collection,
+		&image.Id,
+		nil,
+		false,
+	); err != nil {
+		return err
+	}
+	r.engine.artworkKnown(r.slug, image.PublicUrl)
 	return nil
+}
+
+func (e *Engine) artworkKnown(slug, target string) {
+	if e.ArtworkKnown != nil && slug != "" && target != "" {
+		e.ArtworkKnown(slug, target)
+	}
 }
 
 func (m *DownloadManager) beginAttempt(id string, attempt int) {
