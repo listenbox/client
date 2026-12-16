@@ -917,13 +917,7 @@ func (t *videoImport) checkpoint(
 		Objects:         objects,
 	}
 	for _, object := range objects {
-		file, err := os.Open(filepath.Join(t.directory, filepath.FromSlash(object.Name)))
-		if err != nil {
-			return nil, err
-		}
-		err = durableSync(file)
-		file.Close()
-		if err != nil {
+		if err := durableSync(filepath.Join(t.directory, filepath.FromSlash(object.Name))); err != nil {
 			return nil, err
 		}
 	}

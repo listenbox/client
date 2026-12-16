@@ -21,10 +21,15 @@ import "os"
 
 // Prepared files cross the same native durability boundary on both Unix
 // platforms. This also keeps filesystem interposition and tracing effective.
-func durableSync(file *os.File) error {
+func durableSync(path string) error {
+	file, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
 	result, err := C.listenbox_full_sync(C.int(file.Fd()))
 	if result != 0 {
-		return &os.PathError{Op: "sync", Path: file.Name(), Err: err}
+		return &os.PathError{Op: "sync", Path: path, Err: err}
 	}
 	return nil
 }
