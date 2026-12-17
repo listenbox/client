@@ -2549,6 +2549,11 @@ components:
           description: Whether this episode belongs to a completed client import. Only
             imported episodes can have source titles refreshed or be removed
             when absent from the playlist.
+        transcript:
+          type: boolean
+          description: Whether the episode has a transcript. Sync adds the source's
+            captions as the transcript of an imported episode that has none,
+            through PUT /episodes/{episode_id}, and never replaces one.
         source_url:
           type: string
           maxLength: 2048
@@ -2561,6 +2566,7 @@ components:
         - id
         - title
         - imported
+        - transcript
         - source_url
       additionalProperties: false
     SyncInventory:

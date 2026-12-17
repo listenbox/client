@@ -107,6 +107,15 @@ type Format struct {
 	Cipher          string      `json:"cipher"`
 	SignatureCipher string      `json:"signature_cipher"`
 }
+
+// CaptionTrack is one of the caption tracks a player response lists: its
+// captioner's, or YouTube's speech recognition's when Kind is "asr".
+type CaptionTrack struct {
+	BaseURL      string `json:"base_url"`
+	LanguageCode string `json:"language_code"`
+	Kind         string `json:"kind"`
+	VSSID        string `json:"vss_id"`
+}
 type VideoInfo struct {
 	BasicInfo         BasicInfo          `json:"basic_info"`
 	PlayabilityStatus *PlayabilityStatus `json:"playability_status"`
@@ -114,6 +123,7 @@ type VideoInfo struct {
 	UploadDate        string             `json:"upload_date"`
 	CPN               string             `json:"cpn"`
 	Formats           []Format           `json:"formats"`
+	Captions          []CaptionTrack     `json:"captions"`
 }
 
 func (format *Format) UnmarshalJSON(raw []byte) error {
@@ -185,6 +195,23 @@ func (e *Engine) VideoInfo(ctx context.Context, id string, client Client) (Video
 	return result, err
 }
 
+// CaptionText is what a caption track says, as format (json3, srv3, vtt…),
+// fetched through YouTube.js's fetch as its text sets are: the HTTP status,
+// and the text when it is a success.
+func (e *Engine) CaptionText(ctx context.Context, track CaptionTrack, format string) (int, string, error) {
+	var result struct {
+		Status int    `json:"status"`
+		Text   string `json:"text"`
+	}
+	err := e.Call(
+		ctx,
+		`__bridge.captionText`,
+		map[string]string{"base_url": track.BaseURL, "format": format},
+		&result,
+	)
+	return result.Status, result.Text, err
+}
+
 func (e *Engine) Decipher(ctx context.Context, format Format) (string, error) {
 	if format.owner != nil && format.owner != e {
 		return "", errors.New("format belongs to a different YouTube runtime")
@@ -225,7 +252,14 @@ globalThis.__bridge={
     const formats=[...(info.streaming_data?.formats??[]),...(info.streaming_data?.adaptive_formats??[])];
     const micro=info.page[0].microformat;
     return {basic_info:info.basic_info,playability_status:__playability(info.playability_status),publish_date:micro?.publish_date??'',upload_date:micro?.upload_date??'',cpn:info.cpn,
+      captions:Array.from(info.captions?.caption_tracks??[],t=>({base_url:t.base_url??'',language_code:t.language_code??'',kind:t.kind??'',vss_id:t.vss_id??''})),
       formats:formats.map(f=>({handle:__retain(f),itag:f.itag,mime_type:f.mime_type,bitrate:f.bitrate,width:f.width,height:f.height,fps:f.fps,content_length:f.content_length,has_audio:f.has_audio,has_video:f.has_video,is_type_otf:f.is_type_otf,drm_families:f.drm_families,audio_track:f.audio_track,url:f.url,cipher:f.cipher,signature_cipher:f.signature_cipher}))};
+  },
+  async captionText({base_url,format}){
+    // The address is signed: its query stays as written, less the format it names.
+    const at=base_url.indexOf('?');const query=at<0?[]:base_url.slice(at+1).split('&').filter(p=>p&&!['fmt','format','xosf'].includes(p.split('=',1)[0]));
+    const response=await __innertube.session.http.fetch_function((at<0?base_url:base_url.slice(0,at))+'?'+[...query,'fmt='+format].join('&'),{method:'GET'});
+    return {status:response.status,text:response.ok?await response.text():''};
   },
   async decipher(handle){const format=__handles.get(handle);if(!format)throw new Error('Released upstream format');if((format.cipher||format.signature_cipher||(format.url&&new URL(format.url).searchParams.has('n')))&&!__innertube.session.player){__innertube.session.player=await YouTubeJS.Player.create(__innertube.session.cache,fetch)}return format.decipher(__innertube.session.player)}
 };

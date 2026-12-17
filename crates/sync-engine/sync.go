@@ -22,6 +22,11 @@ type Report struct {
 	// rate-limited this session.
 	Deferred           int
 	Reordered, Stopped bool
+	// Transcripts counts the episodes whose YouTube captions became their
+	// transcript; TranscriptErr has the transcripts that failed, which the
+	// next sync tries again without failing this one.
+	Transcripts   int
+	TranscriptErr error
 }
 type Engine struct {
 	Downloads *DownloadManager
@@ -559,6 +564,7 @@ func (r *syncRun) retryVideo(
 			r.height,
 			r.before.Show.Language,
 			id,
+			func() { mu.Lock(); r.report.Transcripts++; mu.Unlock() },
 		)
 		if transferErr == nil {
 			break
@@ -626,6 +632,7 @@ func (r *syncRun) reconcile(ctx context.Context, additions []Video, remote map[s
 	if err := r.journal.CompleteSync(ctx, r.origin, r.slug); err != nil {
 		return err
 	}
+	r.addTranscripts(ctx, after)
 	return nil
 }
 

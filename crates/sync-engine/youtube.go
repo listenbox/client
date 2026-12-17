@@ -316,6 +316,7 @@ func (e *Engine) importVideo(
 	audio bool,
 	maxHeight int,
 	language, id string,
+	transcribed func(),
 ) (string, error) {
 	operation, err := journal.Operation(ctx, api.Config.APIOrigin, show, video.URL(), collection)
 	if err != nil {
@@ -332,7 +333,7 @@ func (e *Engine) importVideo(
 	transfer := videoImport{
 		engine: e, api: api, youtube: youtube, journal: journal,
 		show: show, collection: collection, video: video, audio: audio, maxHeight: maxHeight,
-		language: language, id: id, operation: operation, directory: directory,
+		language: language, id: id, operation: operation, directory: directory, transcribed: transcribed,
 	}
 	if manifest == nil {
 		var reason string
@@ -349,24 +350,33 @@ func (e *Engine) importVideo(
 			operation,
 		)
 	}
-	segments, total, err := packageUploadPlan(directory, manifest)
-	if err != nil {
-		return "", err
-	}
-	e.Downloads.update(id, func(item *Download) { item.UploadTotal = total; item.Uploaded = 0 })
-	release, err := e.Downloads.acquireStage(ctx, id, UploadStage())
-	if err != nil {
-		return "", err
-	}
-	err = e.uploadPackage(ctx, api, journal, directory, *manifest, segments, id)
-	release(err)
-	if err != nil {
+	if err := transfer.upload(ctx, manifest); err != nil {
 		return "", err
 	}
 	if err := journal.Forget(ctx, api.Config.APIOrigin, show, video.URL()); err != nil {
 		return "", err
 	}
 	return "", nil
+}
+
+// upload publishes the prepared package, then its transcript.
+func (t *videoImport) upload(ctx context.Context, manifest *p.CreateEpisodePackage) error {
+	segments, total, err := packageUploadPlan(t.directory, manifest)
+	if err != nil {
+		return err
+	}
+	t.engine.Downloads.update(t.id, func(item *Download) { item.UploadTotal = total; item.Uploaded = 0 })
+	release, err := t.engine.Downloads.acquireStage(ctx, t.id, UploadStage())
+	if err != nil {
+		return err
+	}
+	episode, err := t.engine.uploadPackage(ctx, t.api, t.journal, t.directory, *manifest, segments, t.id)
+	release(err)
+	if err != nil {
+		return err
+	}
+	t.engine.publishPreparedTranscript(ctx, t.api, t.journal, t.directory, episode, t.transcribed)
+	return nil
 }
 
 func packageInventory(root string, audio bool) ([]p.PreparedMediaObject, error) {
@@ -495,19 +505,20 @@ func (e *Engine) uploadPackage(
 	manifest p.CreateEpisodePackage,
 	segments []p.EpisodePackageSegment,
 	id string,
-) error {
+) (string, error) {
 	var session p.EpisodePackage
 	if err := api.JSON(ctx, "POST", "/s/episode-packages", manifest, &session); err != nil {
-		return err
+		return "", err
 	}
 	if session.Status == completedStatus {
-		return nil
+		// Published before: the episode's transcript is not this upload's.
+		return "", nil
 	}
 	if err := journal.Session(ctx, manifest.OperationId, session.UploadSessionId); err != nil {
-		return err
+		return "", err
 	}
 	if session.PartSize < 5<<20 {
-		return errors.New("invalid package part size")
+		return "", errors.New("invalid package part size")
 	}
 	completed := completedPackageObjects(session)
 	transfer := packageUpload{
@@ -516,11 +527,11 @@ func (e *Engine) uploadPackage(
 	}
 	saved, err := transfer.savedBytes(ctx, completed)
 	if err != nil {
-		return err
+		return "", err
 	}
 	pending, savedSegments, err := transfer.pendingSegments(ctx, segments)
 	if err != nil {
-		return err
+		return "", err
 	}
 	e.Downloads.update(id, func(item *Download) { item.Uploaded = saved + savedSegments })
 	var group errgroup.Group
@@ -537,13 +548,13 @@ func (e *Engine) uploadPackage(
 		}
 	}
 	if err := group.Wait(); err != nil {
-		return err
+		return "", err
 	}
 	if err := transfer.uploadSegments(ctx, pending); err != nil {
-		return err
+		return "", err
 	}
 	e.Downloads.update(id, func(item *Download) { item.Phase = Publishing() })
-	return api.completePackage(ctx, session.UploadSessionId)
+	return session.EpisodeId, api.completePackage(ctx, session.UploadSessionId)
 }
 
 func validCollectionURL(u *url.URL, source string) bool {
@@ -735,6 +746,7 @@ type videoImport struct {
 	audio                              bool
 	maxHeight                          int
 	language, id, operation, directory string
+	transcribed                        func()
 }
 
 func (t *videoImport) prepare(ctx context.Context) (*p.CreateEpisodePackage, string, error) {
@@ -750,12 +762,13 @@ func (t *videoImport) prepare(ctx context.Context) (*p.CreateEpisodePackage, str
 	if err != nil {
 		return nil, "", err
 	}
+	t.prepareTranscript(ctx, media)
 	manifest, err := t.checkpoint(ctx, media, duration)
 	return manifest, "", err
 }
 
 func (t *videoImport) download(ctx context.Context) (*Media, string, error) {
-	for _, name := range []string{preparedAudioName, "video.mp4", "hls"} {
+	for _, name := range []string{preparedAudioName, "video.mp4", "hls", preparedTranscriptName} {
 		if err := os.RemoveAll(filepath.Join(t.directory, name)); err != nil {
 			return nil, "", err
 		}

@@ -64,3 +64,10 @@ CREATE TABLE episode_cache (
     episodes TEXT NOT NULL,
     PRIMARY KEY (origin, show_slug)
 );
+CREATE TABLE transcript_checks (
+    origin TEXT NOT NULL,
+    episode_id TEXT NOT NULL,
+    checked_at INTEGER NOT NULL CHECK (checked_at >= 0),
+    added INTEGER NOT NULL CHECK (added IN (0, 1)),
+    PRIMARY KEY (origin, episode_id)
+);

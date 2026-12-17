@@ -437,6 +437,13 @@ func printShowSync(ctx context.Context, event engine.SyncEvent) {
 		if event.Report.Reordered {
 			suffix = "; feed order updated"
 		}
+		if event.Report.Transcripts > 0 {
+			suffix += fmt.Sprintf("; %d transcript(s) added", event.Report.Transcripts)
+		}
+		if event.Report.TranscriptErr != nil {
+			suffix += "; transcripts not added, retrying on the next sync: " +
+				engine.Redact(event.Report.TranscriptErr.Error())
+		}
 		fmt.Printf(
 			"%s: %d added, %d removed, %d unchanged, %d skipped%s\n",
 			event.Slug,
