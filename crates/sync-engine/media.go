@@ -1434,6 +1434,15 @@ func (p *videoPreparation) writeMaster() error {
 	if err := p.appendSeekVariant(&master); err != nil {
 		return err
 	}
+	// Apple Podcasts requires an audio-only variant on the audio rendition's own
+	// playlist, listed last so players still start on video.
+	fmt.Fprintf(
+		&master,
+		"#EXT-X-STREAM-INF:BANDWIDTH=%d,AVERAGE-BANDWIDTH=%d,CODECS=\"mp4a.40.2\",AUDIO="+
+			"\"audio\",CLOSED-CAPTIONS=NONE\naudio/index.m3u8\n",
+		audioPeak,
+		audioAverage,
+	)
 	if err := os.WriteFile(
 		filepath.Join(p.directory, "hls", "master.m3u8"),
 		[]byte(master.String()),

@@ -347,7 +347,9 @@ func validateLongGOP(t *testing.T, separate bool) {
 			t.Fatalf("validator did not analyze media: %+v", variant)
 		}
 	}
-	if visited != 4 {
+	// The audio playlist is traversed twice: as the audio rendition and as the
+	// audio-only variant Apple Podcasts requires.
+	if visited != 5 {
 		t.Fatalf("visited %d media variants", visited)
 	}
 	var findings []any
