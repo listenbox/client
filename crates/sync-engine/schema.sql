@@ -64,10 +64,17 @@ CREATE TABLE episode_cache (
     episodes TEXT NOT NULL,
     PRIMARY KEY (origin, show_slug)
 );
-CREATE TABLE transcript_checks (
+CREATE TABLE caption_checks (
     origin TEXT NOT NULL,
     episode_id TEXT NOT NULL,
-    checked_at INTEGER NOT NULL CHECK (checked_at >= 0),
-    added INTEGER NOT NULL CHECK (added IN (0, 1)),
+    next_at INTEGER CHECK (next_at >= 0),
+    failures INTEGER NOT NULL CHECK (failures >= 0),
     PRIMARY KEY (origin, episode_id)
+);
+CREATE TABLE caption_pace (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    interval_ms INTEGER NOT NULL CHECK (interval_ms > 0),
+    paused_until INTEGER NOT NULL CHECK (paused_until >= 0),
+    limited_at INTEGER NOT NULL CHECK (limited_at >= 0),
+    strikes INTEGER NOT NULL CHECK (strikes >= 0)
 );

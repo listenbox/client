@@ -375,7 +375,15 @@ func (t *videoImport) upload(ctx context.Context, manifest *p.CreateEpisodePacka
 	if err != nil {
 		return err
 	}
-	t.engine.publishPreparedTranscript(ctx, t.api, t.journal, t.directory, episode, t.transcribed)
+	t.engine.publishPreparedTranscript(
+		ctx,
+		t.api,
+		t.journal,
+		t.directory,
+		episode,
+		time.UnixMilli(manifest.PublishedAt),
+		t.transcribed,
+	)
 	return nil
 }
 

@@ -441,7 +441,7 @@ func printShowSync(ctx context.Context, event engine.SyncEvent) {
 			suffix += fmt.Sprintf("; %d transcript(s) added", event.Report.Transcripts)
 		}
 		if event.Report.TranscriptErr != nil {
-			suffix += "; transcripts not added, retrying on the next sync: " +
+			suffix += "; some transcripts wait for a later sync: " +
 				engine.Redact(event.Report.TranscriptErr.Error())
 		}
 		fmt.Printf(

@@ -43,6 +43,7 @@ type Engine struct {
 	opening      chan struct{}
 	cancel       context.CancelFunc
 	sampler      errgroup.Group
+	captions     captionPace
 }
 
 const (
