@@ -3388,7 +3388,9 @@ components:
       maxItems: 1000
       description: Episode chapters in strictly increasing start order, published as a
         Podcasting 2.0 JSON chapters file linked by <podcast:chapters>. Titles
-        are trimmed. An empty list clears them.
+        are trimmed. An empty list clears them. Chapters set or cleared here
+        stand. An episode whose chapters were never set takes the ones embedded
+        in its uploaded media, and newer media replaces those.
     UpdateEpisode:
       description: Provide at least one field. Omitted fields are preserved.
       type: object
