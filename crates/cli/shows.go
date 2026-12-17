@@ -13,9 +13,19 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// contactEmailFlag sets the email published as the RSS itunes:owner; an empty
-// value clears it.
-const contactEmailFlag = "contact-email"
+const (
+	// contactEmailFlag sets the email published as the RSS itunes:owner; an
+	// empty value clears it.
+	contactEmailFlag = "contact-email"
+	artistFlag       = "artist"
+	websiteFlag      = "website"
+	explicitFlag     = "explicit"
+	categoryFlag     = "category"
+	artworkFlag      = "artwork"
+	languageFlag     = "language"
+	appleFlag        = "apple-podcasts-url"
+	spotifyFlag      = "spotify-url"
+)
 
 func (app *application) showCommands() *cobra.Command {
 	shows := &cobra.Command{Use: "shows", Short: "Manage shows by slug"}
@@ -25,29 +35,35 @@ func (app *application) showCommands() *cobra.Command {
 		RunE: app.listShows,
 	}
 	create := &cobra.Command{
-		Use:  "create",
-		Args: cobra.NoArgs,
-		RunE: app.createShow,
+		Use:   "create",
+		Short: "Create an audio or video podcast",
+		Args:  cobra.NoArgs,
+		RunE:  app.createShow,
 	}
-	for _, name := range []string{
-		titleFlag, slugFlag, "type", "language", "artwork", "apple-podcasts-url", "spotify-url",
-	} {
-		create.Flags().String(name, "", name)
-	}
-	for _, name := range []string{titleFlag, slugFlag, "type", "language"} {
+	create.Flags().String(titleFlag, "", "Podcast title")
+	create.Flags().String(slugFlag, "", "Globally unique lowercase podcast slug")
+	create.Flags().String("type", "", "audio or video")
+	create.Flags().String(languageFlag, "", "Language code, such as en or en-US")
+	create.Flags().String(artworkFlag, "", "Square JPEG or PNG artwork file")
+	podcastDetailFlags(create)
+	for _, name := range []string{titleFlag, slugFlag, "type", languageFlag} {
 		_ = create.MarkFlagRequired(name)
 	}
 	update := &cobra.Command{
-		Use:  "update",
-		Args: cobra.NoArgs,
-		RunE: app.updateShow,
+		Use:   "update",
+		Short: "Change podcast details; omitted details are kept",
+		Args:  cobra.NoArgs,
+		RunE:  app.updateShow,
 	}
-	for _, name := range []string{
-		showFlag, titleFlag, slugFlag, descriptionFlag, "artwork", "image",
-		"apple-podcasts-url", "spotify-url", contactEmailFlag,
-	} {
-		update.Flags().String(name, "", name)
-	}
+	update.Flags().String(showFlag, "", "Podcast slug")
+	update.Flags().String(titleFlag, "", "Podcast title")
+	update.Flags().String(slugFlag, "", "New podcast slug")
+	update.Flags().String(descriptionFlag, "", "Podcast description; an empty value clears it")
+	update.Flags().String(languageFlag, "", "Language code, such as en or en-US")
+	update.Flags().String(artworkFlag, "", "Square JPEG or PNG artwork file")
+	update.Flags().String("image", "", "Same as --artwork")
+	update.Flags().String(contactEmailFlag, "", "Contact email for the RSS itunes:owner; an empty value clears it")
+	podcastDetailFlags(update)
 	_ = update.MarkFlagRequired(showFlag)
 	order := &cobra.Command{
 		Use:  "order",
@@ -81,53 +97,24 @@ func (app *application) listShows(c *cobra.Command, _ []string) error {
 }
 
 func (app *application) createShow(c *cobra.Command, _ []string) error {
-	title, err := engine.Nonblank(flagString(c, titleFlag))
+	body, err := showCreation(c)
 	if err != nil {
 		return err
 	}
-	slug, err := engine.Slug(flagString(c, slugFlag))
+	body.Id = "shw_" + strings.ReplaceAll(uuid.NewString(), "-", "")[:16]
+	body.ImageAssetId, err = app.artworkFile(c.Context(), body.Id, flagString(c, artworkFlag))
 	if err != nil {
 		return err
 	}
-	language, err := engine.Language(flagString(c, "language"))
-	if err != nil {
-		return err
-	}
-	kind := p.ShowSourceKind(flagString(c, "type"))
-	if kind != p.ShowSourceKindAudio && kind != p.ShowSourceKindVideo {
-		return fmt.Errorf("invalid --type %q; use audio or video", kind)
-	}
-	id := "shw_" + strings.ReplaceAll(uuid.NewString(), "-", "")[:16]
-	image, err := app.artworkFile(c.Context(), id, flagString(c, "artwork"))
-	if err != nil {
-		return err
-	}
-	team, err := app.api.TeamID(c.Context())
+	body.TeamId, err = app.api.TeamID(c.Context())
 	if err != nil {
 		return err
 	}
 	var show p.Show
-	err = app.api.JSON(
-		c.Context(),
-		"POST",
-		"/s/shows",
-		p.CreateShow{
-			Id:               id,
-			TeamId:           team,
-			Title:            title,
-			Slug:             slug,
-			SourceKind:       kind,
-			Language:         language,
-			ImageAssetId:     image,
-			ApplePodcastsUrl: optionalFlag(c, "apple-podcasts-url"),
-			SpotifyUrl:       optionalFlag(c, "spotify-url"),
-		},
-		&show,
-	)
-	if err != nil {
+	if err := app.api.JSON(c.Context(), "POST", "/s/shows", body, &show); err != nil {
 		var conflict *engine.HTTPError
 		if errors.As(err, &conflict) && conflict.Status == 409 {
-			return fmt.Errorf("slug %q already exists", slug)
+			return fmt.Errorf("slug %q already exists", body.Slug)
 		}
 		return err
 	}
@@ -139,6 +126,42 @@ func (app *application) createShow(c *cobra.Command, _ []string) error {
 	return nil
 }
 
+// showCreation validates the create flags; the caller adds the IDs and artwork.
+func showCreation(c *cobra.Command) (p.CreateShow, error) {
+	title, err := engine.Nonblank(flagString(c, titleFlag))
+	if err != nil {
+		return p.CreateShow{}, err
+	}
+	slug, err := engine.Slug(flagString(c, slugFlag))
+	if err != nil {
+		return p.CreateShow{}, err
+	}
+	language, err := engine.Language(flagString(c, languageFlag))
+	if err != nil {
+		return p.CreateShow{}, err
+	}
+	kind := p.ShowSourceKind(flagString(c, "type"))
+	if kind != p.ShowSourceKindAudio && kind != p.ShowSourceKindVideo {
+		return p.CreateShow{}, fmt.Errorf("invalid --type %q; use audio or video", kind)
+	}
+	details, err := podcastDetails(c)
+	if err != nil {
+		return p.CreateShow{}, err
+	}
+	return p.CreateShow{
+		Title:            title,
+		Slug:             slug,
+		SourceKind:       kind,
+		Language:         language,
+		ApplePodcastsUrl: optionalFlag(c, appleFlag),
+		SpotifyUrl:       optionalFlag(c, spotifyFlag),
+		Artist:           details.artist,
+		WebsiteUrl:       details.website,
+		ItunesExplicit:   details.explicit,
+		ItunesCategories: details.categories,
+	}, nil
+}
+
 func (app *application) updateShow(c *cobra.Command, _ []string) error {
 	show, err := showSelector(c)
 	if err != nil {
@@ -148,7 +171,7 @@ func (app *application) updateShow(c *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	path := flagString(c, "artwork")
+	path := flagString(c, artworkFlag)
 	if path == "" {
 		path = flagString(c, "image")
 	}
@@ -159,8 +182,8 @@ func (app *application) updateShow(c *cobra.Command, _ []string) error {
 		}
 		body.ImageAssetId = image
 	}
-	if !hasShowUpdate(body) {
-		return errors.New("shows update requires at least one metadata field")
+	if body == (p.UpdateShow{}) {
+		return errors.New("shows update requires at least one podcast detail")
 	}
 	if err := app.api.JSON(
 		c.Context(),
@@ -251,14 +274,93 @@ func showUpdateMetadata(c *cobra.Command) (p.UpdateShow, error) {
 		}
 		slug = &value
 	}
+	language := optionalFlag(c, languageFlag)
+	if language != nil {
+		value, err := engine.Language(*language)
+		if err != nil {
+			return p.UpdateShow{}, err
+		}
+		language = &value
+	}
+	details, err := podcastDetails(c)
+	if err != nil {
+		return p.UpdateShow{}, err
+	}
 	return p.UpdateShow{
 		Title:            title,
 		Slug:             slug,
 		Description:      optionalFlag(c, descriptionFlag),
-		ApplePodcastsUrl: optionalFlag(c, "apple-podcasts-url"),
-		SpotifyUrl:       optionalFlag(c, "spotify-url"),
+		Language:         language,
+		ApplePodcastsUrl: optionalFlag(c, appleFlag),
+		SpotifyUrl:       optionalFlag(c, spotifyFlag),
 		ContactEmail:     optionalFlag(c, contactEmailFlag),
+		Artist:           details.artist,
+		WebsiteUrl:       details.website,
+		ItunesExplicit:   details.explicit,
+		ItunesCategories: details.categories,
 	}, nil
+}
+
+// podcastDetailFlags adds the details podcast apps and directories show, which
+// create and update share.
+func podcastDetailFlags(command *cobra.Command) {
+	flags := command.Flags()
+	flags.String(artistFlag, "", "Podcast author shown in podcast apps (RSS itunes:author)")
+	flags.String(websiteFlag, "", "Podcast website, an http or https URL; an empty value clears it")
+	flags.Bool(explicitFlag, false, "Declare explicit content; --explicit=false declares the podcast clean")
+	flags.StringArray(categoryFlag, nil,
+		`Apple Podcasts category as "Category" or "Category/Subcategory", such as `+
+			`"Religion & Spirituality/Christianity". Repeat it in order, primary first; `+
+			`the list replaces the current categories, and --category "" clears them`)
+	flags.String(appleFlag, "", "Apple Podcasts show URL; an empty value clears it")
+	flags.String(spotifyFlag, "", "Spotify show URL; an empty value clears it")
+}
+
+type showDetails struct {
+	artist, website *string
+	explicit        *bool
+	categories      *[]p.ApplePodcastCategory
+}
+
+// podcastDetails reads the supplied detail flags. The server checks categories
+// against Apple's list and names the valid choices.
+func podcastDetails(c *cobra.Command) (showDetails, error) {
+	details := showDetails{artist: optionalFlag(c, artistFlag), website: optionalFlag(c, websiteFlag)}
+	if c.Flags().Changed(explicitFlag) {
+		explicit, err := c.Flags().GetBool(explicitFlag)
+		if err != nil {
+			return showDetails{}, err
+		}
+		details.explicit = &explicit
+	}
+	if !c.Flags().Changed(categoryFlag) {
+		return details, nil
+	}
+	values, err := c.Flags().GetStringArray(categoryFlag)
+	if err != nil {
+		return showDetails{}, err
+	}
+	categories := []p.ApplePodcastCategory{}
+	if len(values) == 1 && strings.TrimSpace(values[0]) == "" {
+		details.categories = &categories
+		return details, nil
+	}
+	for _, value := range values {
+		category, subcategory, nested := strings.Cut(value, "/")
+		category, subcategory = strings.TrimSpace(category), strings.TrimSpace(subcategory)
+		if category == "" || nested && subcategory == "" {
+			return showDetails{}, fmt.Errorf(
+				`invalid --category %q; use "Category" or "Category/Subcategory", `+
+					`such as "Religion & Spirituality/Christianity"`, value)
+		}
+		pair := p.ApplePodcastCategory{Category: category}
+		if nested {
+			pair.Subcategory = &subcategory
+		}
+		categories = append(categories, pair)
+	}
+	details.categories = &categories
+	return details, nil
 }
 
 func (app *application) updatedShowArtwork(
@@ -283,14 +385,6 @@ func (app *application) updatedShowArtwork(
 		return nil, err
 	}
 	return &image, nil
-}
-
-func hasShowUpdate(body p.UpdateShow) bool {
-	return body.Title != nil || body.Slug != nil || body.Description != nil ||
-		body.ApplePodcastsUrl != nil ||
-		body.SpotifyUrl != nil ||
-		body.ContactEmail != nil ||
-		body.ImageAssetId != nil
 }
 
 func (app *application) artworkFile(ctx context.Context, id, path string) (*string, error) {

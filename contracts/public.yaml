@@ -2296,12 +2296,57 @@ components:
         - youtube
         - has_active_subscription
       additionalProperties: false
+    ApplePodcastCategory:
+      description: One category pair from Apple's list at
+        https://podcasters.apple.com/support/1691-apple-podcasts-categories.
+      type: object
+      properties:
+        category:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Apple Podcasts category, such as Religion & Spirituality.
+        subcategory:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Apple Podcasts subcategory of category, such as Christianity. Omit
+            it for the category alone.
+      required:
+        - category
+      additionalProperties: false
     ImageAssetID:
       type: string
       pattern: ^img_[a-f0-9]{16}$
     CreateShow:
       type: object
       properties:
+        artist:
+          type: string
+          maxLength: 1000
+          description: Podcast author published as the RSS feed's itunes:author.
+            Surrounding whitespace is trimmed; a blank value is rejected;
+            omitted fields are preserved.
+          pattern: ^[^\x00]*$
+        website_url:
+          type: string
+          maxLength: 2048
+          description: Podcast website, an absolute http or https URL published as the RSS
+            feed's link. Surrounding whitespace is trimmed; an empty string
+            clears it; omitted fields are preserved.
+        itunes_explicit:
+          type: boolean
+          description: "Explicit-content declaration published as itunes:explicit: true
+            for explicit, false for clean."
+        itunes_categories:
+          type: array
+          items:
+            $ref: "#/components/schemas/ApplePodcastCategory"
+          maxItems: 200
+          description: Apple Podcasts category pairs in publication order, published as
+            itunes:category; the first pair is the primary category. Replaces
+            every existing pair; an empty list clears them. Each pair appears
+            once.
         apple_podcasts_url:
           type: string
           maxLength: 2048
@@ -2390,6 +2435,34 @@ components:
       description: Provide at least one field. Omitted fields are preserved.
       type: object
       properties:
+        artist:
+          type: string
+          maxLength: 1000
+          description: Podcast author published as the RSS feed's itunes:author.
+            Surrounding whitespace is trimmed; a blank value is rejected;
+            omitted fields are preserved.
+          pattern: ^[^\x00]*$
+        website_url:
+          type: string
+          maxLength: 2048
+          description: Podcast website, an absolute http or https URL published as the RSS
+            feed's link. Surrounding whitespace is trimmed; an empty string
+            clears it; omitted fields are preserved.
+        itunes_explicit:
+          type: boolean
+          description: "Explicit-content declaration published as itunes:explicit: true
+            for explicit, false for clean."
+        itunes_categories:
+          type: array
+          items:
+            $ref: "#/components/schemas/ApplePodcastCategory"
+          maxItems: 200
+          description: Apple Podcasts category pairs in publication order, published as
+            itunes:category; the first pair is the primary category. Replaces
+            every existing pair; an empty list clears them. Each pair appears
+            once.
+        language:
+          $ref: "#/components/schemas/ShowLanguage"
         slug:
           $ref: "#/components/schemas/ShowSlug"
         apple_podcasts_url:

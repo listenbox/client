@@ -32,8 +32,8 @@ arguments.
 | `listenbox auth logout` | Remove the credential shared with the desktop app. |
 | `listenbox import [--slug SLUG] URL` | Create a podcast from RSS or a public YouTube video, playlist, or channel. |
 | `listenbox shows list` | List accessible podcast slugs. |
-| `listenbox shows update --show SLUG [--title TITLE] [--description TEXT] [--artwork FILE]` | Update supplied fields; omitted metadata and feed-specific overrides are preserved. |
-| `listenbox shows create --title TITLE --slug SLUG --type TYPE --language LANGUAGE [--artwork FILE]` | Create an audio or video podcast. |
+| `listenbox shows update --show SLUG [--title TITLE] [--description TEXT] [--artwork FILE] [DETAILS]` | Update supplied fields; omitted metadata and feed-specific overrides are preserved. |
+| `listenbox shows create --title TITLE --slug SLUG --type TYPE --language LANGUAGE [--artwork FILE] [DETAILS]` | Create an audio or video podcast. |
 | `listenbox shows order --show SLUG [--episode ID]...` | Read feed order, or move the supplied episodes to the front in sequence. |
 | `listenbox shows analytics --show SLUG [--days N \| --from YYYY-MM-DD --to YYYY-MM-DD] [--json]` | Read IAB v2.3-aligned downloads, consumers, top episodes, countries, apps, and devices. |
 | `listenbox youtube sync [--show SLUG] [--watch]` | Sync all eligible YouTube shows across all teams, or one saved source. |
@@ -51,9 +51,17 @@ arguments.
 
 - `TYPE` is `audio` or `video`; `LANGUAGE` uses a code such as `en` or `en-US`.
   Artwork must be a square JPEG or PNG, 1400–3000 pixels per side.
-- `shows update` requires at least one of `--title`, `--description`, or
-  `--artwork`, and accepts any combination. `--image` is an alias for `--artwork`.
-  Description whitespace is trimmed; `--description ""` clears it.
+- `DETAILS` are what podcast apps and directories show: `--artist NAME`,
+  `--website URL`, `--explicit` (or `--explicit=false` for clean),
+  `--category CATEGORY[/SUBCATEGORY]`, and `--apple-podcasts-url URL` and
+  `--spotify-url URL`. Repeat `--category` in order, primary first, with names
+  from [Apple's list](https://podcasters.apple.com/support/1691-apple-podcasts-categories),
+  such as `--category "Religion & Spirituality/Christianity"`; the list replaces
+  the current categories and `--category ""` clears them. An empty `--website`
+  clears it.
+- `shows update` requires at least one field and accepts any combination; it
+  also takes `--slug`, `--language`, and `--contact-email`. `--image` is an alias
+  for `--artwork`. Description whitespace is trimmed; `--description ""` clears it.
 - `MODE` is `draft` or `publish`. Uploads accept `.mp3`, `.m4a`, `.wav`,
   `.flac`, `.mp4`, `.m4v`, and `.mov`.
 - `episodes update` requires at least one of `--title`, `--description`,
