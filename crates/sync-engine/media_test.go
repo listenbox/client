@@ -103,7 +103,7 @@ func decodedMedia(t *testing.T, path string, kind a.MediaType) {
 func preparedAudio(t *testing.T, name string) {
 	t.Helper()
 	output := filepath.Join(t.TempDir(), preparedAudioName)
-	requireNoError(t, PrepareAudio(t.Context(), mediaFixture(name), output))
+	requireNoError(t, PrepareAudio(t.Context(), mediaFixture(name), output, nil))
 	stat, err := os.Stat(output)
 	requireNoError(t, err)
 	if stat.Size() < 5000 || stat.Size() > 60000 {
@@ -151,7 +151,7 @@ func prepareVideoFixture(t *testing.T, separate, long bool) string {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	defer cancel()
-	seconds, err := PrepareVideo(ctx, directory, separate, 1080, "en")
+	seconds, err := PrepareVideo(ctx, directory, separate, 1080, "en", nil)
 	requireNoError(t, err)
 	if (!long && (seconds < 2 || seconds > 3)) || (long && (seconds < 8 || seconds > 9)) {
 		t.Fatalf("duration=%d", seconds)
@@ -243,7 +243,7 @@ func TestStillVideoIsSizedByItsPicture(t *testing.T) {
 	requireNoError(t, os.WriteFile(filepath.Join(directory, "source-video"), raw, 0o600))
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	defer cancel()
-	_, err = PrepareVideo(ctx, directory, false, 1080, "en")
+	_, err = PrepareVideo(ctx, directory, false, 1080, "en", nil)
 	requireNoError(t, err)
 	info, err := os.Stat(filepath.Join(directory, "video.mp4"))
 	requireNoError(t, err)
@@ -263,7 +263,7 @@ func TestInvalidAudioFailsWithoutLeavingAnOutput(t *testing.T) {
 		preparedAudioName,
 	)
 	requireNoError(t, os.WriteFile(source, []byte("not a media container"), 0o600))
-	if err := PrepareAudio(t.Context(), source, output); err == nil {
+	if err := PrepareAudio(t.Context(), source, output, nil); err == nil {
 		t.Fatal("invalid audio succeeded")
 	}
 	if _, err := os.Stat(output); !os.IsNotExist(err) {
@@ -282,6 +282,7 @@ func TestCancelledPreparationDoesNotCreateOutput(t *testing.T) {
 		ctx,
 		mediaFixture("opus.webm"),
 		output,
+		nil,
 	); !errors.Is(
 		err,
 		context.Canceled,

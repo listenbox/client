@@ -316,7 +316,7 @@ func (e *Engine) importVideo(
 	audio bool,
 	maxHeight int,
 	language, id string,
-	transcribed func(),
+	transcribed, chaptered func(),
 ) (string, error) {
 	operation, err := journal.Operation(ctx, api.Config.APIOrigin, show, video.URL(), collection)
 	if err != nil {
@@ -334,6 +334,7 @@ func (e *Engine) importVideo(
 		engine: e, api: api, youtube: youtube, journal: journal,
 		show: show, collection: collection, video: video, audio: audio, maxHeight: maxHeight,
 		language: language, id: id, operation: operation, directory: directory, transcribed: transcribed,
+		chaptered: chaptered,
 	}
 	if manifest == nil {
 		var reason string
@@ -359,7 +360,7 @@ func (e *Engine) importVideo(
 	return "", nil
 }
 
-// upload publishes the prepared package, then its transcript.
+// upload publishes the prepared package, then its transcript and chapters.
 func (t *videoImport) upload(ctx context.Context, manifest *p.CreateEpisodePackage) error {
 	segments, total, err := packageUploadPlan(t.directory, manifest)
 	if err != nil {
@@ -383,6 +384,15 @@ func (t *videoImport) upload(ctx context.Context, manifest *p.CreateEpisodePacka
 		episode,
 		time.UnixMilli(manifest.PublishedAt),
 		t.transcribed,
+	)
+	t.engine.publishPreparedChapters(
+		ctx,
+		t.api,
+		t.journal,
+		t.directory,
+		episode,
+		time.UnixMilli(manifest.PublishedAt),
+		t.chaptered,
 	)
 	return nil
 }
@@ -754,7 +764,7 @@ type videoImport struct {
 	audio                              bool
 	maxHeight                          int
 	language, id, operation, directory string
-	transcribed                        func()
+	transcribed, chaptered             func()
 }
 
 func (t *videoImport) prepare(ctx context.Context) (*p.CreateEpisodePackage, string, error) {
@@ -766,7 +776,8 @@ func (t *videoImport) prepare(ctx context.Context) (*p.CreateEpisodePackage, str
 	if err != nil || reason != "" {
 		return nil, reason, err
 	}
-	duration, err := t.prepareMedia(ctx, media)
+	chapters := t.prepareChapters(ctx)
+	duration, err := t.prepareMedia(ctx, media, mediaChapters(chapters))
 	if err != nil {
 		return nil, "", err
 	}
@@ -776,7 +787,9 @@ func (t *videoImport) prepare(ctx context.Context) (*p.CreateEpisodePackage, str
 }
 
 func (t *videoImport) download(ctx context.Context) (*Media, string, error) {
-	for _, name := range []string{preparedAudioName, "video.mp4", "hls", preparedTranscriptName} {
+	for _, name := range []string{
+		preparedAudioName, "video.mp4", "hls", preparedTranscriptName, preparedChaptersName,
+	} {
 		if err := os.RemoveAll(filepath.Join(t.directory, name)); err != nil {
 			return nil, "", err
 		}
@@ -861,7 +874,7 @@ func (t *videoImport) downloadMedia(ctx context.Context, media *Media) error {
 	return err
 }
 
-func (t *videoImport) prepareMedia(ctx context.Context, media *Media) (int64, error) {
+func (t *videoImport) prepareMedia(ctx context.Context, media *Media, chapters []MediaChapter) (int64, error) {
 	release, err := t.engine.Downloads.acquireStage(ctx, t.id, PrepareStage())
 	if err != nil {
 		return 0, err
@@ -884,12 +897,13 @@ func (t *videoImport) prepareMedia(ctx context.Context, media *Media) (int64, er
 			ctx,
 			filepath.Join(t.directory, "source-audio"),
 			filepath.Join(t.directory, preparedAudioName),
+			chapters,
 		)
 		if err == nil {
 			duration, err = MediaDuration(filepath.Join(t.directory, preparedAudioName))
 		}
 	} else {
-		duration, err = PrepareVideo(ctx, t.directory, media.Audio != nil, t.maxHeight, t.language)
+		duration, err = PrepareVideo(ctx, t.directory, media.Audio != nil, t.maxHeight, t.language, chapters)
 	}
 	if Production != "1" {
 		result := "success"

@@ -266,18 +266,41 @@ func (e *Engine) publishPreparedTranscript(
 // are reported and each episode is asked again later, without failing the
 // sync.
 func (r *syncRun) addTranscripts(ctx context.Context, inventory p.SyncInventory) {
-	videos := make(map[string]int, len(r.snapshot.Present))
-	for index, video := range r.snapshot.Present {
-		videos[video.URL()] = index
-	}
+	videos := r.presentOrder()
 	checks, err := r.journal.captionChecks(ctx, r.origin)
 	if err != nil {
 		r.report.TranscriptErr = err
 		return
 	}
-	now := r.engine.clock.Now()
-	due := dueTranscripts(inventory, videos, checks, now)
-	deadline := now.Add(transcriptPass)
+	due := dueTranscripts(inventory, videos, checks, r.engine.clock.Now())
+	added, err := r.pacedPass(ctx, due, videos, transcriptPass, func(episode p.SyncEpisode, id string) (bool, error) {
+		return r.addTranscript(ctx, episode, id, checks[episode.Id].failures)
+	})
+	r.report.Transcripts += added
+	r.report.TranscriptErr = err
+}
+
+// presentOrder is where each video still in the source is in it, by URL.
+func (r *syncRun) presentOrder() map[string]int {
+	videos := make(map[string]int, len(r.snapshot.Present))
+	for index, video := range r.snapshot.Present {
+		videos[video.URL()] = index
+	}
+	return videos
+}
+
+// pacedPass asks YouTube about each due episode's video, in turns of this
+// computer's caption pace, for at most pass, and returns how many episodes
+// gained something. A rate limit stops it until the pause ends; other
+// failures are joined in its error.
+func (r *syncRun) pacedPass(
+	ctx context.Context,
+	due []p.SyncEpisode,
+	videos map[string]int,
+	pass time.Duration,
+	ask func(episode p.SyncEpisode, id string) (bool, error),
+) (int, error) {
+	deadline := r.engine.clock.Now().Add(pass)
 	var group errgroup.Group
 	group.SetLimit(transcriptWorkers)
 	var outcome transcriptOutcome
@@ -291,7 +314,7 @@ func (r *syncRun) addTranscripts(ctx context.Context, inventory p.SyncInventory)
 		}
 		video := r.snapshot.Present[videos[episode.SourceUrl]]
 		group.Go(func() error {
-			added, err := r.addTranscript(ctx, episode, video.ID, checks[episode.Id].failures)
+			added, err := ask(episode, video.ID)
 			if err != nil {
 				outcome.fail(ctx, fmt.Errorf("%s: %w", episode.SourceUrl, err))
 			}
@@ -302,8 +325,7 @@ func (r *syncRun) addTranscripts(ctx context.Context, inventory p.SyncInventory)
 		})
 	}
 	_ = group.Wait()
-	r.report.Transcripts += outcome.added
-	r.report.TranscriptErr = outcome.err()
+	return outcome.added, outcome.err()
 }
 
 // transcriptOutcome gathers what a pass filled in and what failed; a rate

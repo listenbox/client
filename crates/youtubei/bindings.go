@@ -116,6 +116,21 @@ type CaptionTrack struct {
 	Kind         string `json:"kind"`
 	VSSID        string `json:"vss_id"`
 }
+
+// ChapterMarkers are one set of chapters a watch page's player bar marks,
+// such as the creator's (DESCRIPTION_CHAPTERS) or YouTube's own
+// (AUTO_CHAPTERS).
+type ChapterMarkers struct {
+	Key      string    `json:"key"`
+	Chapters []Chapter `json:"chapters"`
+}
+
+// Chapter is one chapter of a player bar's markers.
+type Chapter struct {
+	Title   string  `json:"title"`
+	StartMS float64 `json:"start_ms"`
+}
+
 type VideoInfo struct {
 	BasicInfo         BasicInfo          `json:"basic_info"`
 	PlayabilityStatus *PlayabilityStatus `json:"playability_status"`
@@ -195,6 +210,14 @@ func (e *Engine) VideoInfo(ctx context.Context, id string, client Client) (Video
 	return result, err
 }
 
+// ChapterMarkers are the chapter sets the video's watch page marks on its
+// player bar, from YouTube.js's next request; none when it marks none.
+func (e *Engine) ChapterMarkers(ctx context.Context, id string) ([]ChapterMarkers, error) {
+	var result []ChapterMarkers
+	err := e.Call(ctx, `__bridge.chapterMarkers`, map[string]string{"id": id}, &result)
+	return result, err
+}
+
 // CaptionText is what a caption track says, as format (json3, srv3, vtt…),
 // fetched through YouTube.js's fetch as its text sets are: the HTTP status,
 // and the text when it is a success.
@@ -254,6 +277,12 @@ globalThis.__bridge={
     return {basic_info:info.basic_info,playability_status:__playability(info.playability_status),publish_date:micro?.publish_date??'',upload_date:micro?.upload_date??'',cpn:info.cpn,
       captions:Array.from(info.captions?.caption_tracks??[],t=>({base_url:t.base_url??'',language_code:t.language_code??'',kind:t.kind??'',vss_id:t.vss_id??''})),
       formats:formats.map(f=>({handle:__retain(f),itag:f.itag,mime_type:f.mime_type,bitrate:f.bitrate,width:f.width,height:f.height,fps:f.fps,content_length:f.content_length,has_audio:f.has_audio,has_video:f.has_video,is_type_otf:f.is_type_otf,drm_families:f.drm_families,audio_track:f.audio_track,url:f.url,cipher:f.cipher,signature_cipher:f.signature_cipher}))};
+  },
+  async chapterMarkers({id}){
+    const next=await __innertube.actions.execute('/next',{videoId:id,parse:true});
+    const bar=next.player_overlays?.item()?.decorated_player_bar?.player_bar;
+    return Array.from(bar?.markers_map??[],m=>({key:m.marker_key??'',
+      chapters:Array.from(m.value?.chapters??[],c=>({title:c.title?.text??'',start_ms:c.time_range_start_millis??0}))}));
   },
   async captionText({base_url,format}){
     // The address is signed: its query stays as written, less the format it names.

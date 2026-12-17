@@ -433,17 +433,6 @@ func printShowSync(ctx context.Context, event engine.SyncEvent) {
 			event.Slug,
 		)
 	default:
-		suffix := ""
-		if event.Report.Reordered {
-			suffix = "; feed order updated"
-		}
-		if event.Report.Transcripts > 0 {
-			suffix += fmt.Sprintf("; %d transcript(s) added", event.Report.Transcripts)
-		}
-		if event.Report.TranscriptErr != nil {
-			suffix += "; some transcripts wait for a later sync: " +
-				engine.Redact(event.Report.TranscriptErr.Error())
-		}
 		fmt.Printf(
 			"%s: %d added, %d removed, %d unchanged, %d skipped%s\n",
 			event.Slug,
@@ -451,9 +440,31 @@ func printShowSync(ctx context.Context, event engine.SyncEvent) {
 			event.Report.Removed,
 			event.Report.Unchanged,
 			event.Report.Skipped,
-			suffix,
+			syncReportExtras(event.Report),
 		)
 	}
+}
+
+// syncReportExtras is what a sync did beyond its episodes, and what waits for
+// a later one.
+func syncReportExtras(report engine.Report) string {
+	extras := ""
+	if report.Reordered {
+		extras = "; feed order updated"
+	}
+	if report.Transcripts > 0 {
+		extras += fmt.Sprintf("; %d transcript(s) added", report.Transcripts)
+	}
+	if report.TranscriptErr != nil {
+		extras += "; some transcripts wait for a later sync: " + engine.Redact(report.TranscriptErr.Error())
+	}
+	if report.Chapters > 0 {
+		extras += fmt.Sprintf("; %d episode(s) got chapters", report.Chapters)
+	}
+	if report.ChapterErr != nil {
+		extras += "; some chapters wait for a later sync: " + engine.Redact(report.ChapterErr.Error())
+	}
+	return extras
 }
 
 func (app *application) printSyncSummary(ctx context.Context, watch bool, failed int) {

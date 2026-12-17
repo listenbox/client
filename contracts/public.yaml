@@ -1031,9 +1031,9 @@ paths:
   /s/episodes/{episode_id}:
     put:
       description: Atomically update the supplied episode fields, including its manual
-        transcript. Requires episode:update and current write access. Omitted
-        fields are preserved; an empty description or transcript clears it.
-        Replaying a request is safe.
+        transcript and chapters. Requires episode:update and current write
+        access. Omitted fields are preserved; an empty description, transcript
+        or chapter list clears it. Replaying a request is safe.
       operationId: updateEpisode
       parameters:
         - name: episode_id
@@ -2566,6 +2566,11 @@ components:
           description: Whether the episode has a transcript. Sync adds the source's
             captions as the transcript of an imported episode that has none,
             through PUT /episodes/{episode_id}, and never replaces one.
+        chapters:
+          type: boolean
+          description: Whether the episode has chapters. Sync adds the source's chapters
+            to an imported episode that has none, through PUT
+            /episodes/{episode_id}, and never replaces them.
         source_url:
           type: string
           maxLength: 2048
@@ -2579,6 +2584,7 @@ components:
         - title
         - imported
         - transcript
+        - chapters
         - source_url
       additionalProperties: false
     SyncInventory:
@@ -3356,6 +3362,33 @@ components:
       description: Optional manual episode transcript as plain text, WebVTT, or SRT.
         Surrounding whitespace is trimmed; an empty string clears it.
       pattern: ^[^\x00]*$
+    EpisodeChapter:
+      type: object
+      properties:
+        start_milliseconds:
+          minimum: 0
+          maximum: 2147483647
+          description: Where the chapter starts, from the start of the episode.
+          type: integer
+          format: int64
+        title:
+          type: string
+          minLength: 1
+          maxLength: 500
+          pattern: ^[^\x00]*$
+      required:
+        - start_milliseconds
+        - title
+      additionalProperties: false
+    EpisodeChapters:
+      type: array
+      items:
+        $ref: "#/components/schemas/EpisodeChapter"
+      minItems: 0
+      maxItems: 1000
+      description: Episode chapters in strictly increasing start order, published as a
+        Podcasting 2.0 JSON chapters file linked by <podcast:chapters>. Titles
+        are trimmed. An empty list clears them.
     UpdateEpisode:
       description: Provide at least one field. Omitted fields are preserved.
       type: object
@@ -3370,6 +3403,8 @@ components:
           pattern: ^[^\x00]*$
         transcript:
           $ref: "#/components/schemas/EpisodeTranscript"
+        chapters:
+          $ref: "#/components/schemas/EpisodeChapters"
       additionalProperties: false
     EpisodeDeletionProgressEvent:
       type: object

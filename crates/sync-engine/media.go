@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	a "github.com/asticode/go-astiav"
 )
@@ -184,7 +185,7 @@ func copyPackets(
 }
 func waitingMedia(err error) bool { return errors.Is(err, a.ErrEof) || errors.Is(err, a.ErrEagain) }
 
-func PrepareAudio(ctx context.Context, inputPath, outputPath string) (err error) {
+func PrepareAudio(ctx context.Context, inputPath, outputPath string, chapters []MediaChapter) (err error) {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -211,6 +212,9 @@ func PrepareAudio(ctx context.Context, inputPath, outputPath string) (err error)
 		return err
 	}
 	defer out.close()
+	if err := addMediaChapters(out, chapters, time.Duration(input.Duration())*time.Microsecond); err != nil {
+		return err
+	}
 	if err := writePreparedAudio(ctx, input, source, out, outputPath); err != nil {
 		return err
 	}
@@ -581,6 +585,7 @@ func PrepareVideo(
 	separateAudio bool,
 	maxHeight int,
 	language string,
+	chapters []MediaChapter,
 ) (int64, error) {
 	if maxHeight < 2 || maxHeight > 2160 {
 		return 0, fmt.Errorf("invalid video delivery ceiling %d", maxHeight)
@@ -595,7 +600,7 @@ func PrepareVideo(
 		audioPath = filepath.Join(directory, "source-audio")
 	}
 	preparedAudio := filepath.Join(directory, preparedAudioName)
-	if err := PrepareAudio(ctx, audioPath, preparedAudio); err != nil {
+	if err := PrepareAudio(ctx, audioPath, preparedAudio, chapters); err != nil {
 		return 0, err
 	}
 	input, err := openMedia(videoPath)
@@ -623,6 +628,7 @@ func PrepareVideo(
 	if err != nil {
 		return 0, err
 	}
+	preparation.chapters = chapters
 	defer preparation.close()
 	if err := preparation.createRenditions(ctx); err != nil {
 		return 0, err
@@ -750,7 +756,7 @@ func videoFacts(path string) (int, int, float64, string, error) {
 		), nil
 }
 
-func muxMedia(ctx context.Context, videoPath, audioPath, destination string) error {
+func muxMedia(ctx context.Context, videoPath, audioPath, destination string, chapters []MediaChapter) error {
 	video, err := openMedia(videoPath)
 	if err != nil {
 		return err
@@ -766,6 +772,9 @@ func muxMedia(ctx context.Context, videoPath, audioPath, destination string) err
 		return err
 	}
 	defer out.close()
+	if err := addMediaChapters(out, chapters, time.Duration(audio.Duration())*time.Microsecond); err != nil {
+		return err
+	}
 	inputs := []*a.FormatContext{video, audio}
 	kinds := []a.MediaType{a.MediaTypeVideo, a.MediaTypeAudio}
 	sources := make([]*a.Stream, muxStreamCount)
@@ -1084,6 +1093,7 @@ type videoPreparation struct {
 	audioPlaylist, seekRoot, seekPlaylist, progressive string
 	playlists, variants                                []string
 	encoders                                           []*videoEncoder
+	chapters                                           []MediaChapter
 }
 
 func newVideoPreparation(
@@ -1342,6 +1352,7 @@ func (p *videoPreparation) finish(ctx context.Context) (int64, error) {
 		p.progressive,
 		p.preparedAudio,
 		filepath.Join(p.directory, "video.mp4"),
+		p.chapters,
 	); err != nil {
 		return 0, err
 	}

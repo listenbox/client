@@ -27,6 +27,11 @@ type Report struct {
 	// next sync tries again without failing this one.
 	Transcripts   int
 	TranscriptErr error
+	// Chapters counts the episodes whose YouTube chapters were published;
+	// ChapterErr has the chapters that failed, which the next sync tries
+	// again without failing this one.
+	Chapters   int
+	ChapterErr error
 }
 type Engine struct {
 	Downloads *DownloadManager
@@ -566,6 +571,7 @@ func (r *syncRun) retryVideo(
 			r.before.Show.Language,
 			id,
 			func() { mu.Lock(); r.report.Transcripts++; mu.Unlock() },
+			func() { mu.Lock(); r.report.Chapters++; mu.Unlock() },
 		)
 		if transferErr == nil {
 			break
@@ -634,6 +640,7 @@ func (r *syncRun) reconcile(ctx context.Context, additions []Video, remote map[s
 		return err
 	}
 	r.addTranscripts(ctx, after)
+	r.addChapters(ctx, after)
 	return nil
 }
 

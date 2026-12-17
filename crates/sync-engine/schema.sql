@@ -71,6 +71,13 @@ CREATE TABLE caption_checks (
     failures INTEGER NOT NULL CHECK (failures >= 0),
     PRIMARY KEY (origin, episode_id)
 );
+CREATE TABLE chapter_checks (
+    origin TEXT NOT NULL,
+    episode_id TEXT NOT NULL,
+    next_at INTEGER CHECK (next_at >= 0),
+    failures INTEGER NOT NULL CHECK (failures >= 0),
+    PRIMARY KEY (origin, episode_id)
+);
 CREATE TABLE caption_pace (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     interval_ms INTEGER NOT NULL CHECK (interval_ms > 0),
