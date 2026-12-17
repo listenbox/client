@@ -31,7 +31,7 @@ arguments.
 | `listenbox auth status` | Inspect the current authorization. |
 | `listenbox auth logout` | Remove the credential shared with the desktop app. |
 | `listenbox import [--slug SLUG] URL` | Create a podcast from RSS or a public YouTube video, playlist, or channel. |
-| `listenbox shows list` | List accessible podcast slugs. |
+| `listenbox shows list [--json]` | List accessible podcast slugs; `--json` prints each podcast's details, including its artist, website, explicit-content declaration and Apple Podcasts categories. |
 | `listenbox shows update --show SLUG [--title TITLE] [--description TEXT] [--artwork FILE] [DETAILS]` | Update supplied fields; omitted metadata and feed-specific overrides are preserved. |
 | `listenbox shows create --title TITLE --slug SLUG --type TYPE --language LANGUAGE [--artwork FILE] [DETAILS]` | Create an audio or video podcast. |
 | `listenbox shows order --show SLUG [--episode ID]...` | Read feed order, or move the supplied episodes to the front in sequence. |

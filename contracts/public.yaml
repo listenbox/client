@@ -2174,6 +2174,25 @@ components:
         - id
         - name
       additionalProperties: false
+    ApplePodcastCategory:
+      description: One category pair from Apple's list at
+        https://podcasters.apple.com/support/1691-apple-podcasts-categories.
+      type: object
+      properties:
+        category:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Apple Podcasts category, such as Religion & Spirituality.
+        subcategory:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Apple Podcasts subcategory of category, such as Christianity. Omit
+            it for the category alone.
+      required:
+        - category
+      additionalProperties: false
     ShowID:
       type: string
       pattern: ^shw_
@@ -2249,6 +2268,29 @@ components:
           maxLength: 254
           description: Podcast contact email published as the RSS feed's itunes:owner.
             Absence means none is set.
+        artist:
+          type: string
+          maxLength: 1000
+          description: Podcast author published as the RSS feed's itunes:author. Absence
+            means none is set.
+        website_url:
+          type: string
+          maxLength: 2048
+          description: Podcast website published as the RSS feed's link. Absence means the
+            feed links to the podcast's Listenbox site.
+        itunes_explicit:
+          type: boolean
+          description: "Explicit-content declaration published as itunes:explicit: true
+            for explicit, false for clean. Absence means it has not been
+            declared."
+        itunes_categories:
+          type: array
+          items:
+            $ref: "#/components/schemas/ApplePodcastCategory"
+          maxItems: 200
+          description: Apple Podcasts category pairs in publication order, published as
+            itunes:category; the first pair is the primary category. An empty
+            list means none is set.
         id:
           $ref: "#/components/schemas/ShowID"
         team_id:
@@ -2286,6 +2328,7 @@ components:
             quota are checked separately when work is admitted. A client can use
             false to show the plan-required state before downloading media."
       required:
+        - itunes_categories
         - id
         - team_id
         - title
@@ -2295,25 +2338,6 @@ components:
         - episode_count
         - youtube
         - has_active_subscription
-      additionalProperties: false
-    ApplePodcastCategory:
-      description: One category pair from Apple's list at
-        https://podcasters.apple.com/support/1691-apple-podcasts-categories.
-      type: object
-      properties:
-        category:
-          type: string
-          minLength: 1
-          maxLength: 100
-          description: Apple Podcasts category, such as Religion & Spirituality.
-        subcategory:
-          type: string
-          minLength: 1
-          maxLength: 100
-          description: Apple Podcasts subcategory of category, such as Christianity. Omit
-            it for the category alone.
-      required:
-        - category
       additionalProperties: false
     ImageAssetID:
       type: string

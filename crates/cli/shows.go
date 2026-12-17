@@ -30,10 +30,13 @@ const (
 func (app *application) showCommands() *cobra.Command {
 	shows := &cobra.Command{Use: "shows", Short: "Manage shows by slug"}
 	list := &cobra.Command{
-		Use:  listCommand,
-		Args: cobra.NoArgs,
-		RunE: app.listShows,
+		Use:   listCommand,
+		Short: "List podcast slugs",
+		Args:  cobra.NoArgs,
+		RunE:  app.listShows,
 	}
+	list.Flags().Bool(jsonFlag, false,
+		"Output every podcast's details as JSON, including its artist, website, explicit declaration and Apple categories")
 	create := &cobra.Command{
 		Use:   "create",
 		Short: "Create an audio or video podcast",
@@ -89,6 +92,9 @@ func (app *application) listShows(c *cobra.Command, _ []string) error {
 	shows, err := app.shows(c.Context())
 	if err != nil {
 		return err
+	}
+	if asJSON, _ := c.Flags().GetBool(jsonFlag); asJSON {
+		return printJSON(shows)
 	}
 	for _, show := range shows {
 		fmt.Println(show.Slug)

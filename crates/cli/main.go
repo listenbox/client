@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -33,11 +34,19 @@ const (
 	inviteCommand = "invite"
 	showFlag      = "show"
 	slugFlag      = "slug"
+	// jsonFlag makes a command print its full API response as indented JSON.
+	jsonFlag = "json"
 )
 
 const (
 	titleFlag = "title"
 )
+
+func printJSON(value any) error {
+	encoder := json.NewEncoder(os.Stdout)
+	encoder.SetIndent("", "  ")
+	return encoder.Encode(value)
+}
 
 func (p *configPath) String() string { return p.value }
 func (p *configPath) Type() string   { return "path" }

@@ -1,11 +1,9 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
-	"os"
 	"strings"
 	"time"
 
@@ -31,7 +29,7 @@ func (app *application) analyticsCommand() *cobra.Command {
 	command.Flags().String("from", "", "Inclusive UTC start date (YYYY-MM-DD)")
 	command.Flags().String("to", "", "Exclusive UTC end date (YYYY-MM-DD)")
 	command.Flags().Int("days", 0, "Last N UTC days through today (1-366)")
-	command.Flags().Bool("json", false, "Output the full analytics payload as JSON")
+	command.Flags().Bool(jsonFlag, false, "Output the full analytics payload as JSON")
 	_ = command.MarkFlagRequired(showFlag)
 	return command
 }
@@ -53,11 +51,8 @@ func (app *application) showAnalytics(c *cobra.Command, _ []string) error {
 	if err := app.api.JSON(c.Context(), "GET", path, nil, &report); err != nil {
 		return err
 	}
-	asJSON, _ := c.Flags().GetBool("json")
-	if asJSON {
-		encoder := json.NewEncoder(os.Stdout)
-		encoder.SetIndent("", "  ")
-		return encoder.Encode(report)
+	if asJSON, _ := c.Flags().GetBool(jsonFlag); asJSON {
+		return printJSON(report)
 	}
 	printShowAnalytics(report)
 	return nil
