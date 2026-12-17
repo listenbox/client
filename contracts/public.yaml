@@ -1455,6 +1455,18 @@ paths:
           description: Package is incomplete or no longer writable.
         "423":
           $ref: "#/components/responses/YouTubeSyncStoppedResponse"
+        "503":
+          description: Media verification did not finish in time, as on a busy server, so
+            the media was not judged. The package stays resumable; retry
+            completion.
+          headers:
+            Retry-After:
+              required: true
+              schema:
+                minimum: 1
+                description: Seconds to wait before retrying completion.
+                type: integer
+                format: int64
   /s/episode-upload-sessions:
     post:
       description: Idempotently admits a resumable source upload without creating an
