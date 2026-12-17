@@ -34,6 +34,7 @@ const (
 	inviteCommand = "invite"
 	showFlag      = "show"
 	slugFlag      = "slug"
+	teamFlag      = "team"
 	// jsonFlag makes a command print its full API response as indented JSON.
 	jsonFlag = "json"
 )
@@ -138,6 +139,8 @@ func (app *application) commands() *cobra.Command {
 		RunE:  app.importSource,
 	}
 	importCommand.Flags().String(slugFlag, "", "Podcast slug")
+	importCommand.Flags().
+		String(teamFlag, "", "Writable team ID or name for a YouTube import; defaults to the authorized team")
 	root.AddCommand(
 		login,
 		auth,
@@ -233,6 +236,38 @@ func (app *application) authStatus(c *cobra.Command, _ []string) error {
 
 func (app *application) logout(*cobra.Command, []string) error { return engine.Logout(app.config) }
 
+// importTeam picks a YouTube import's team as desktop's import picker does: the
+// authorized team by default, otherwise one writable team named by ID or name.
+func (app *application) importTeam(ctx context.Context, requested string) (string, error) {
+	if requested == "" {
+		return app.api.TeamID(ctx)
+	}
+	var teams []p.ClientTeam
+	if err := app.api.JSON(ctx, "GET", "/s/teams?writable_only=true", nil, &teams); err != nil {
+		return "", err
+	}
+	var named []string
+	choices := make([]string, 0, len(teams))
+	for _, team := range teams {
+		if team.Id == requested {
+			return team.Id, nil
+		}
+		if team.Name == requested {
+			named = append(named, team.Id)
+		}
+		choices = append(choices, fmt.Sprintf("%s (%s)", team.Id, team.Name))
+	}
+	switch {
+	case len(named) == 1:
+		return named[0], nil
+	case len(named) > 1:
+		return "", fmt.Errorf("several writable teams are named %q; pass one ID: %s", requested, strings.Join(named, ", "))
+	case len(choices) == 0:
+		return "", fmt.Errorf("no writable team %q: this account can write to no team", requested)
+	}
+	return "", fmt.Errorf("no writable team %q; choose one of: %s", requested, strings.Join(choices, ", "))
+}
+
 func (app *application) importSource(c *cobra.Command, args []string) error {
 	slug, _ := c.Flags().GetString(slugFlag)
 	if slug != "" {
@@ -240,10 +275,14 @@ func (app *application) importSource(c *cobra.Command, args []string) error {
 			return err
 		}
 	}
+	requestedTeam := strings.TrimSpace(flagString(c, teamFlag))
 	if !engine.IsYouTubeSource(args[0]) {
+		if requestedTeam != "" {
+			return errors.New("--team applies to YouTube imports; RSS imports use the authorized team")
+		}
 		return app.importRSS(c.Context(), args[0], slug)
 	}
-	team, err := app.api.TeamID(c.Context())
+	team, err := app.importTeam(c.Context(), requestedTeam)
 	if err != nil {
 		return err
 	}

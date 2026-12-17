@@ -30,7 +30,7 @@ arguments.
 | `listenbox login` | Authorize through your browser. |
 | `listenbox auth status` | Inspect the current authorization. |
 | `listenbox auth logout` | Remove the credential shared with the desktop app. |
-| `listenbox import [--slug SLUG] URL` | Create a podcast from RSS or a public YouTube video, playlist, or channel. |
+| `listenbox import [--slug SLUG] [--team TEAM] URL` | Create a podcast from RSS or a public YouTube video, playlist, or channel. |
 | `listenbox shows list [--json]` | List accessible podcast slugs; `--json` prints each podcast's details, including its artist, website, explicit-content declaration and Apple Podcasts categories. |
 | `listenbox shows update --show SLUG [--title TITLE] [--description TEXT] [--artwork FILE] [DETAILS]` | Update supplied fields; omitted metadata and feed-specific overrides are preserved. |
 | `listenbox shows create --title TITLE --slug SLUG --type TYPE --language LANGUAGE [--artwork FILE] [DETAILS]` | Create an audio or video podcast. |
@@ -84,7 +84,10 @@ listenbox youtube sync --show field-notes
 listenbox youtube sync --watch
 ```
 
-Import creates a new podcast. Bare `youtube sync` discovers every writable YouTube import across all teams and syncs shows with an active paid plan, just like desktop. Use `--show SLUG` to restrict a run to one podcast. Watch mode discovers the catalog again on each scan, including newly imported shows.
+Import creates a new podcast in the team your authorization belongs to. Pass
+`--team` with a team ID or name to put a YouTube import in another team you can
+edit, as the desktop app's import picker does; an unknown team lists the ones
+you can choose. Bare `youtube sync` discovers every writable YouTube import across all teams and syncs shows with an active paid plan, just like desktop. Use `--show SLUG` to restrict a run to one podcast. Watch mode discovers the catalog again on each scan, including newly imported shows.
 Synchronization requires an active paid plan; CLI YouTube imports create video
 podcasts. Watch mode syncs immediately, then hourly in the foreground, until
 Ctrl+C or SIGTERM. The engine stops admission, drains current writes, and saves interrupted sync work for the next run. Ctrl+C exits with status 130.
