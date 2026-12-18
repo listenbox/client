@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -82,7 +83,7 @@ func (api *API) CreateEpisode(
 	}
 	key := sha256.Sum256([]byte(args.Show + "\x00" + hash))
 	resumePath := filepath.Join(api.Config.Directory, "episode-resume", fmt.Sprintf("%x.json", key))
-	record := episodeResume{
+	fresh := episodeResume{
 		Version:        1,
 		FilePath:       path,
 		FileSHA256:     hash,
@@ -90,9 +91,39 @@ func (api *API) CreateEpisode(
 		CompletedParts: []p.CompletedEpisodeUploadPart{},
 		Phase:          "prepared",
 	}
+	record := fresh
 	if err := api.loadEpisodeResume(resumePath, &record, hash, length); err != nil {
 		return err
 	}
+	resumed := record.SessionID != ""
+	err = api.sendEpisodeSource(ctx, args, path, contentType, resumePath, &record, diagnostics)
+	if httpError, ok := errors.AsType[*HTTPError](err); resumed && ok && httpError.Status == http.StatusNotFound {
+		// The record resumes an upload whose episode was deleted since: the
+		// file has no episode now, so it goes up again as a new one.
+		fmt.Fprintln(diagnostics, "The earlier episode from this file is gone; uploading it again.")
+		if err := os.Remove(resumePath); err != nil {
+			return err
+		}
+		record = fresh
+		err = api.sendEpisodeSource(ctx, args, path, contentType, resumePath, &record, diagnostics)
+	}
+	if err != nil {
+		return err
+	}
+	return api.waitForEpisode(ctx, args, resumePath, record, output, diagnostics)
+}
+
+// sendEpisodeSource uploads whatever the record has not sent yet and hands the
+// finished source to the episode.
+func (api *API) sendEpisodeSource(
+	ctx context.Context,
+	args EpisodeCreate,
+	path string,
+	contentType p.EpisodeUploadContentType,
+	resumePath string,
+	record *episodeResume,
+	diagnostics io.Writer,
+) error {
 	if !slices.Contains(
 		[]string{finalizingStatus, processingStatus, completedStatus},
 		record.Phase,
@@ -103,16 +134,13 @@ func (api *API) CreateEpisode(
 			path,
 			contentType,
 			resumePath,
-			&record,
+			record,
 			diagnostics,
 		); err != nil {
 			return err
 		}
 	}
-	if err := api.completeEpisodeSource(ctx, args, resumePath, &record); err != nil {
-		return err
-	}
-	return api.waitForEpisode(ctx, args, resumePath, record, output, diagnostics)
+	return api.completeEpisodeSource(ctx, args, resumePath, record)
 }
 
 func savedEpisodeProgress(output io.Writer, record episodeResume) {

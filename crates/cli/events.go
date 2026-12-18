@@ -56,7 +56,7 @@ func (app *application) deleteEvents(
 			}
 			if value > percent {
 				percent = value
-				fmt.Fprintf(os.Stderr, "Import progress: %.0f%%\n", value)
+				fmt.Fprintf(os.Stderr, "Deletion progress: %.0f%%\n", value)
 			}
 		case "terminal":
 			return completeDeletion(event, target)
@@ -154,7 +154,7 @@ func completeDeletion(event map[string]any, target deletionTarget) error {
 	if event[target.eventKey] != target.identity {
 		return fmt.Errorf("deletion completed for another %s", target.label)
 	}
-	fmt.Fprintln(os.Stderr, "Import progress: 100%")
+	fmt.Fprintln(os.Stderr, "Deletion progress: 100%")
 	fmt.Printf("Deleted %s %q\n", target.label, target.identity)
 	return nil
 }
