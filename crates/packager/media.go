@@ -49,6 +49,7 @@ const (
 	videoBitrate1440p     = 9000000
 	videoBitrate2160p     = 16000000
 	bitsPerByte           = 8
+	openingSeconds        = 60 // shortest opening the declared average covers
 )
 
 const (
@@ -1555,6 +1556,19 @@ func measuredBandwidth(
 	totalDuration float64,
 ) (int64, int64) {
 	average := float64(totalBytes) * bitsPerByte / totalDuration
+	// A validator time-boxed from a stream's start, as Apple's is to five
+	// minutes, measures only an opening: above the declared average is an
+	// error, below only a warning. So the average is the densest opening of at
+	// least a minute, or the whole presentation RFC 8216 asks for if that is more.
+	openingBytes := int64(0)
+	openingDuration := 0.0
+	for _, segment := range segments {
+		openingBytes += segment.bytes
+		openingDuration += segment.duration
+		if openingDuration >= math.Min(openingSeconds, totalDuration) {
+			average = math.Max(average, float64(openingBytes)*bitsPerByte/openingDuration)
+		}
+	}
 	peak := 0.0
 	for start := range segments {
 		bytes := int64(0)
@@ -1573,7 +1587,9 @@ func measuredBandwidth(
 	if peak == 0 {
 		peak = average
 	}
-	return int64(math.Ceil(peak)), int64(math.Ceil(average))
+	// No opening is denser than its densest window; a player refuses a variant
+	// declaring otherwise.
+	return int64(math.Ceil(peak)), int64(math.Ceil(math.Min(average, peak)))
 }
 
 func writePreparedAudio(
