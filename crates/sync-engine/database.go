@@ -449,7 +449,9 @@ func (db *Database) Outcome(ctx context.Context, origin, show string, item Downl
 	if item.Reason != "" {
 		reason = &item.Reason
 	}
-	if item.Error != "" {
+	// Only a failed item keeps its error: one left waiting, whether stopped,
+	// paused or between retries, is retried as if new.
+	if item.Error != "" && item.Phase == Failed() {
 		failure = &item.Error
 	}
 	_, err := db.writer.ExecContext(
@@ -560,7 +562,9 @@ func (db *Database) Items(ctx context.Context, origin, show string) ([]Download,
 		item.SourceTitle = show
 		item.Phase, _ = NewPhaseFromValue(phase)
 		item.Reason = reason.String
-		item.Error = failure.String
+		if item.Phase == Failed() {
+			item.Error = failure.String
+		}
 		items = append(items, item)
 	}
 	return items, rows.Err()

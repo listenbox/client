@@ -519,13 +519,13 @@ func (r *syncRun) transferVideo(
 			item.Phase = Queued()
 			item.Reason = deferredReason
 			item.Error = ""
+		case transferErr != nil && ctx.Err() != nil:
+			// A stopped or paused sync leaves its unfinished items waiting, not failed.
+			item.Phase = Queued()
+			item.Error = ""
 		case transferErr != nil:
+			item.Phase = Failed()
 			item.Error = Redact(transferErr.Error())
-			if ctx.Err() != nil {
-				item.Phase = Queued()
-			} else {
-				item.Phase = Failed()
-			}
 		case reason != "":
 			item.Phase = Skipped()
 			item.Reason = reason

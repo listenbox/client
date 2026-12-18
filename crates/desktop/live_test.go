@@ -640,6 +640,13 @@ func TestLivePauseImports(t *testing.T) {
 		if item.Phase != s.Queued() {
 			t.Fatalf("active item survived pause: %+v", item)
 		}
+		if item.Error != "" {
+			t.Fatalf("paused item reads as failed: %+v", item)
+		}
+	}
+	h.screen.Frame()
+	if h.screen.HasText(context.Canceled.Error()) {
+		t.Fatal("pause shows its cancellation as an episode error")
 	}
 	h.click("Refresh library")
 	h.wait(func() bool { return !h.w.loading && len(h.w.jobs) == 0 })
