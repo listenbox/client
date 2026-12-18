@@ -140,7 +140,7 @@ func (app *application) commands() *cobra.Command {
 	}
 	importCommand.Flags().String(slugFlag, "", "Podcast slug")
 	importCommand.Flags().
-		String(teamFlag, "", "Writable team ID or name for a YouTube import; defaults to the authorized team")
+		String(teamFlag, "", "Writable team ID or name to import into; defaults to the authorized team")
 	root.AddCommand(
 		login,
 		auth,
@@ -242,8 +242,18 @@ func (app *application) importTeam(ctx context.Context, requested string) (strin
 	if requested == "" {
 		return app.api.TeamID(ctx)
 	}
+	return app.findTeam(ctx, requested, true)
+}
+
+// findTeam resolves a --team value, an ID or a name, among the teams the
+// signed-in user can reach: a key belongs to its user, not to one team.
+func (app *application) findTeam(ctx context.Context, requested string, writable bool) (string, error) {
+	path, kind := "/s/teams", "team"
+	if writable {
+		path, kind = "/s/teams?writable_only=true", "writable team"
+	}
 	var teams []p.ClientTeam
-	if err := app.api.JSON(ctx, "GET", "/s/teams?writable_only=true", nil, &teams); err != nil {
+	if err := app.api.JSON(ctx, "GET", path, nil, &teams); err != nil {
 		return "", err
 	}
 	var named []string
@@ -261,11 +271,11 @@ func (app *application) importTeam(ctx context.Context, requested string) (strin
 	case len(named) == 1:
 		return named[0], nil
 	case len(named) > 1:
-		return "", fmt.Errorf("several writable teams are named %q; pass one ID: %s", requested, strings.Join(named, ", "))
+		return "", fmt.Errorf("several %ss are named %q; pass one ID: %s", kind, requested, strings.Join(named, ", "))
 	case len(choices) == 0:
-		return "", fmt.Errorf("no writable team %q: this account can write to no team", requested)
+		return "", fmt.Errorf("no %s %q: this account has none", kind, requested)
 	}
-	return "", fmt.Errorf("no writable team %q; choose one of: %s", requested, strings.Join(choices, ", "))
+	return "", fmt.Errorf("no %s %q; choose one of: %s", kind, requested, strings.Join(choices, ", "))
 }
 
 func (app *application) importSource(c *cobra.Command, args []string) error {
@@ -277,10 +287,15 @@ func (app *application) importSource(c *cobra.Command, args []string) error {
 	}
 	requestedTeam := strings.TrimSpace(flagString(c, teamFlag))
 	if !engine.IsYouTubeSource(args[0]) {
+		team := ""
 		if requestedTeam != "" {
-			return errors.New("--team applies to YouTube imports; RSS imports use the authorized team")
+			found, err := app.findTeam(c.Context(), requestedTeam, true)
+			if err != nil {
+				return err
+			}
+			team = found
 		}
-		return app.importRSS(c.Context(), args[0], slug)
+		return app.importRSS(c.Context(), args[0], slug, team)
 	}
 	team, err := app.importTeam(c.Context(), requestedTeam)
 	if err != nil {

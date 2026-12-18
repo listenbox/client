@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"strings"
@@ -10,7 +11,9 @@ import (
 	"github.com/spf13/cobra"
 )
 
-type memberTarget struct{ base, show, label string }
+// memberTarget is where a members command acts: a show, or a team named in
+// query (empty means the team the key was made in).
+type memberTarget struct{ base, query, show, label string }
 
 func (app *application) memberCommands() *cobra.Command {
 	members := &cobra.Command{Use: "members", Short: "Manage team or show members"}
@@ -20,6 +23,7 @@ func (app *application) memberCommands() *cobra.Command {
 	remove := &cobra.Command{Use: removeCommand, Args: cobra.NoArgs, RunE: app.removeMember}
 	for _, command := range []*cobra.Command{list, invite, role, remove} {
 		command.Flags().String(showFlag, "", "Podcast slug, or omit for team membership")
+		command.Flags().String(teamFlag, "", "Team ID or name for team membership; defaults to the authorized team")
 		members.AddCommand(command)
 	}
 	invite.Flags().String("email", "", "Member email")
@@ -36,10 +40,22 @@ func (app *application) memberCommands() *cobra.Command {
 	return members
 }
 
-func membershipTarget(c *cobra.Command) (memberTarget, error) {
+func (app *application) membershipTarget(c *cobra.Command) (memberTarget, error) {
 	show := flagString(c, showFlag)
+	team := strings.TrimSpace(flagString(c, teamFlag))
+	if show != "" && team != "" {
+		return memberTarget{}, errors.New("use --show for a podcast's members or --team for a team's, not both")
+	}
 	if show == "" {
-		return memberTarget{base: "/s/team", label: "member"}, nil
+		target := memberTarget{base: "/s/team", label: "member"}
+		if team != "" {
+			id, err := app.findTeam(c.Context(), team, false)
+			if err != nil {
+				return memberTarget{}, err
+			}
+			target.query = "?team_id=" + url.QueryEscape(id)
+		}
+		return target, nil
 	}
 	value, err := showSelector(c)
 	if err != nil {
@@ -61,7 +77,7 @@ func membershipRole(c *cobra.Command) (p.AssignableTeamRole, error) {
 }
 
 func (app *application) listMembers(c *cobra.Command, _ []string) error {
-	target, err := membershipTarget(c)
+	target, err := app.membershipTarget(c)
 	if err != nil {
 		return err
 	}
@@ -72,7 +88,7 @@ func (app *application) listMembers(c *cobra.Command, _ []string) error {
 	if err := app.api.JSON(
 		c.Context(),
 		"GET",
-		target.base+"/members",
+		target.base+"/members"+target.query,
 		nil,
 		&collection,
 	); err != nil {
@@ -98,7 +114,7 @@ func (app *application) listShowMembers(c *cobra.Command, target memberTarget) e
 	if err := app.api.JSON(
 		c.Context(),
 		"GET",
-		target.base+"/members",
+		target.base+"/members"+target.query,
 		nil,
 		&collection,
 	); err != nil {
@@ -120,7 +136,7 @@ func (app *application) listShowMembers(c *cobra.Command, target memberTarget) e
 }
 
 func (app *application) inviteMember(c *cobra.Command, _ []string) error {
-	target, err := membershipTarget(c)
+	target, err := app.membershipTarget(c)
 	if err != nil {
 		return err
 	}
@@ -139,7 +155,7 @@ func (app *application) inviteMember(c *cobra.Command, _ []string) error {
 	if err := app.api.JSON(
 		c.Context(),
 		"POST",
-		target.base+"/invitations",
+		target.base+"/invitations"+target.query,
 		p.CreateTeamInvitation{Email: email, Role: role},
 		&invitation,
 	); err != nil {
@@ -154,7 +170,7 @@ func (app *application) inviteMember(c *cobra.Command, _ []string) error {
 }
 
 func (app *application) changeMemberRole(c *cobra.Command, _ []string) error {
-	target, err := membershipTarget(c)
+	target, err := app.membershipTarget(c)
 	if err != nil {
 		return err
 	}
@@ -169,7 +185,7 @@ func (app *application) changeMemberRole(c *cobra.Command, _ []string) error {
 	if err := app.api.JSON(
 		c.Context(),
 		"PUT",
-		target.base+"/members/"+member,
+		target.base+"/members/"+member+target.query,
 		p.UpdateTeamMemberRole{Role: role},
 		nil,
 	); err != nil {
@@ -180,7 +196,7 @@ func (app *application) changeMemberRole(c *cobra.Command, _ []string) error {
 }
 
 func (app *application) removeMember(c *cobra.Command, _ []string) error {
-	target, err := membershipTarget(c)
+	target, err := app.membershipTarget(c)
 	if err != nil {
 		return err
 	}
@@ -194,7 +210,7 @@ func (app *application) removeMember(c *cobra.Command, _ []string) error {
 	if err := app.api.JSON(
 		c.Context(),
 		"DELETE",
-		target.base+"/members/"+member,
+		target.base+"/members/"+member+target.query,
 		nil,
 		nil,
 	); err != nil {

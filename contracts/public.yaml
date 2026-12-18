@@ -133,6 +133,13 @@ paths:
   /s/team/members:
     get:
       operationId: listTeamMembers
+      parameters:
+        - name: team_id
+          in: query
+          schema:
+            $ref: "#/components/schemas/TeamID"
+            description: Team to act on, any team the API key's creator belongs to. Defaults
+              to the team the key was made in.
       security:
         - ApiKeyAuth: []
       responses:
@@ -155,6 +162,13 @@ paths:
   /s/team/invitations:
     post:
       operationId: createTeamInvitation
+      parameters:
+        - name: team_id
+          in: query
+          schema:
+            $ref: "#/components/schemas/TeamID"
+            description: Team to act on, any team the API key's creator belongs to. Defaults
+              to the team the key was made in.
       requestBody:
         required: true
         content:
@@ -191,6 +205,13 @@ paths:
           $ref: "#/components/schemas/TeamInvitationID"
     put:
       operationId: updateTeamInvitationRole
+      parameters:
+        - name: team_id
+          in: query
+          schema:
+            $ref: "#/components/schemas/TeamID"
+            description: Team to act on, any team the API key's creator belongs to. Defaults
+              to the team the key was made in.
       requestBody:
         required: true
         content:
@@ -220,6 +241,13 @@ paths:
           description: Pending invitation not found.
     delete:
       operationId: revokeTeamInvitation
+      parameters:
+        - name: team_id
+          in: query
+          schema:
+            $ref: "#/components/schemas/TeamID"
+            description: Team to act on, any team the API key's creator belongs to. Defaults
+              to the team the key was made in.
       security:
         - ApiKeyAuth: []
       responses:
@@ -246,6 +274,13 @@ paths:
           $ref: "#/components/schemas/UserID"
     put:
       operationId: updateTeamMemberRole
+      parameters:
+        - name: team_id
+          in: query
+          schema:
+            $ref: "#/components/schemas/TeamID"
+            description: Team to act on, any team the API key's creator belongs to. Defaults
+              to the team the key was made in.
       requestBody:
         required: true
         content:
@@ -271,6 +306,13 @@ paths:
           description: Mutable team member not found.
     delete:
       operationId: removeTeamMember
+      parameters:
+        - name: team_id
+          in: query
+          schema:
+            $ref: "#/components/schemas/TeamID"
+            description: Team to act on, any team the API key's creator belongs to. Defaults
+              to the team the key was made in.
       security:
         - ApiKeyAuth: []
       responses:
@@ -782,7 +824,7 @@ paths:
         "403":
           description: API key is missing the show:read scope.
         "404":
-          description: Show was not found for the API key team and user.
+          description: The API key's creator cannot reach a show with this slug.
   /s/shows/{show_slug}/members:
     get:
       operationId: listShowMembers
@@ -997,7 +1039,8 @@ paths:
         "403":
           description: The API key creator is no longer the show owner.
         "404":
-          description: Show not found for the API key team.
+          description: No team the API key's creator belongs to has, or has just deleted,
+            a show with this slug.
   /s/show-deletions/{show_deletion_run_id}/events:
     get:
       operationId: showDeletionEvents
@@ -1195,11 +1238,11 @@ paths:
           description: Image upload was already completed.
   /s/rss-imports:
     post:
-      description: Imports an RSS feed within the API key's team. An already imported
-        URL returns 409 with the existing podcast identity. An active import
-        without a podcast yet returns its existing run with 202. Other teams
-        import independently. Failed or cancelled imports can be attempted
-        again.
+      description: Imports an RSS feed into team_id, or the API key's own team when
+        omitted. An already imported URL returns 409 with the existing podcast
+        identity. An active import without a podcast yet returns its existing
+        run with 202. Other teams import independently. Failed or cancelled
+        imports can be attempted again.
       operationId: importRSS
       requestBody:
         required: true
@@ -1232,7 +1275,10 @@ paths:
               schema:
                 $ref: "#/components/schemas/RSSImportEntitlementError"
         "403":
-          description: API key is missing the show:create scope.
+          description: API key is missing the show:create scope, or its creator may not
+            create shows in the team.
+        "404":
+          description: The API key's creator does not belong to team_id.
         "409":
           description: show_already_imported identifies the existing podcast for this
             team's RSS URL using show_id, show_slug and team_id.
@@ -1504,7 +1550,7 @@ paths:
         "403":
           description: API key is missing the episode:create scope.
         "404":
-          description: Show slug was not found for the API key team.
+          description: The API key's creator cannot reach a show with this slug.
         "409":
           description: Source identity conflicts with the existing session.
         "410":
@@ -3613,6 +3659,10 @@ components:
           pattern: ^https?://\S+$
         slug:
           $ref: "#/components/schemas/ShowSlug"
+        team_id:
+          $ref: "#/components/schemas/TeamID"
+          description: Team to import into, any team the API key's creator may create
+            shows in. Defaults to the team the key was made in.
       required:
         - source_url
       additionalProperties: false

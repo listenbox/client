@@ -11,10 +11,13 @@ import (
 	p "github.com/listenbox/client/crates/sync-engine/publicapi"
 )
 
-func (app *application) importRSS(ctx context.Context, source, slug string) error {
+func (app *application) importRSS(ctx context.Context, source, slug, team string) error {
 	body := p.ImportRSSRequest{SourceUrl: source}
 	if slug != "" {
 		body.Slug = &slug
+	}
+	if team != "" {
+		body.TeamId = &team
 	}
 	var created struct {
 		Run string `json:"import_run_id"`
