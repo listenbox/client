@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"image/png"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -71,30 +72,32 @@ func (h *desktopHarness) logout() {
 // stageGuard bounds one observable stage of a desktop workflow.
 const stageGuard = 3 * time.Second
 
-func (h *desktopHarness) wait(condition func() bool) {
-	h.t.Helper()
-	h.waitStages(func() string { return "" }, condition)
-}
-
-// waitStages applies UI messages until condition holds. Each change in the
-// reported stage restarts the guard, so a loaded host may slow every stage
+// wait applies UI messages until condition holds. Each change in the
+// workspace's stage restarts the guard, so a loaded host may slow every stage
 // while any single stalled stage still fails within stageGuard. Progress ticks
 // inside one stage never restart it.
-func (h *desktopHarness) waitStages(stage func() string, condition func() bool) {
+func (h *desktopHarness) wait(condition func() bool) {
 	h.t.Helper()
 	guard := time.NewTimer(stageGuard)
 	defer guard.Stop()
-	current := stage()
+	current := h.stage()
 	for !condition() {
 		select {
 		case apply := <-h.messages:
 			apply()
 			h.screen.Frame()
-			if next := stage(); next != current {
+			if next := h.stage(); next != current {
 				current = next
 				guard.Reset(stageGuard)
 			}
 		case <-guard.C:
+			// Transfers advance off the UI thread too; a stage that moved
+			// without a message is progress all the same.
+			if next := h.stage(); next != current {
+				current = next
+				guard.Reset(stageGuard)
+				continue
+			}
 			h.t.Fatalf(
 				"desktop state gate was not reached: stage=%q error=%s texts=%q",
 				current,
@@ -106,6 +109,29 @@ func (h *desktopHarness) waitStages(stage func() string, condition func() bool) 
 		}
 	}
 	h.screen.Frame()
+}
+
+// stage is how far the workspace's workflows have come: its loading, import
+// and stopping states, the shows that sync and their reports, and each
+// transfer's phase across every show. Byte counts are left out.
+func (h *desktopHarness) stage() string {
+	var stage strings.Builder
+	fmt.Fprintf(&stage, "loading=%t creating=%t stopping=%t preparation=%s",
+		h.w.loading, h.w.creating, h.w.stopping, h.w.preparation.Stage)
+	for _, slug := range slices.Sorted(maps.Keys(h.w.jobs)) {
+		fmt.Fprintf(&stage, " job=%s", slug)
+	}
+	for _, slug := range slices.Sorted(maps.Keys(h.w.reports)) {
+		report := h.w.reports[slug]
+		fmt.Fprintf(&stage, " report=%s:%d/%d/%d/%d", slug,
+			report.Added, report.Removed, report.Unchanged, report.Skipped)
+	}
+	items := h.w.client.Engine.Downloads.Snapshot()
+	slices.SortFunc(items, func(a, b s.Download) int { return strings.Compare(a.ID, b.ID) })
+	for _, item := range items {
+		fmt.Fprintf(&stage, " %s=%s", item.ID, item.Phase)
+	}
+	return stage.String()
 }
 
 func libraryDesktop(t *testing.T) *desktopHarness {

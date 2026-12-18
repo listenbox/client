@@ -14,7 +14,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/gofrs/flock"
@@ -118,9 +117,13 @@ func (h *desktopHarness) waitLaunchSync(slug string) {
 	})
 }
 
+// control asks the scenario's server to open a gate or to answer once the
+// workflow reaches one. Meanwhile it applies UI messages, so work that starts
+// from a queued message reaches the gate, and its guard restarts as the
+// workflow progresses, as wait's does.
 func (h *desktopHarness) control(scenario desktopScenario, action string) {
 	h.t.Helper()
-	ctx, cancel := context.WithTimeout(h.t.Context(), 2*time.Second)
+	ctx, cancel := context.WithCancel(h.t.Context())
 	defer cancel()
 	api, err := h.w.client.API(ctx)
 	desktopNoError(h.t, err)
@@ -131,12 +134,29 @@ func (h *desktopHarness) control(scenario desktopScenario, action string) {
 		nil,
 	)
 	desktopNoError(h.t, err)
-	response, err := api.HTTP.Do(request)
-	desktopNoError(h.t, err)
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusNoContent {
-		h.t.Fatalf("desktop gate %s: HTTP %d", action, response.StatusCode)
-	}
+	answered := make(chan error, 1)
+	go func() {
+		response, err := api.HTTP.Do(request)
+		if err == nil {
+			response.Body.Close()
+			if response.StatusCode != http.StatusNoContent {
+				err = fmt.Errorf("desktop gate %s: HTTP %d", action, response.StatusCode)
+			}
+		}
+		answered <- err
+		h.messages <- func() {}
+	}()
+	var answer error
+	done := false
+	h.wait(func() bool {
+		select {
+		case answer = <-answered:
+			done = true
+		default:
+		}
+		return done
+	})
+	desktopNoError(h.t, answer)
 }
 
 func (h *desktopHarness) beginImport(source, team string, kind p.ShowSourceKind) {
@@ -159,22 +179,10 @@ func (h *desktopHarness) beginImport(source, team string, kind p.ShowSourceKind)
 
 func (h *desktopHarness) importFinished() {
 	h.t.Helper()
-	h.waitStages(h.importStage, func() bool { return !h.w.creating && !h.w.loading && len(h.w.jobs) == 0 })
+	h.wait(func() bool { return !h.w.creating && !h.w.loading && len(h.w.jobs) == 0 })
 	if h.w.errorText != "" {
 		h.t.Fatal(h.w.errorText)
 	}
-}
-
-// importStage names the import's observable stage: podcast creation, library
-// refresh, running jobs and each transfer's phase. Byte progress is excluded.
-func (h *desktopHarness) importStage() string {
-	var stage strings.Builder
-	fmt.Fprintf(&stage, "creating=%t loading=%t preparation=%s jobs=%d",
-		h.w.creating, h.w.loading, h.w.preparation.Stage, len(h.w.jobs))
-	for _, item := range h.w.items {
-		fmt.Fprintf(&stage, " %s=%s", item.ID, item.Phase)
-	}
-	return stage.String()
 }
 
 func TestLivePlayerRuntime(t *testing.T) {
@@ -726,7 +734,7 @@ func TestLiveErrorReports(t *testing.T) {
 		t.Fatal("the scenario names no kaput server")
 	}
 	h := desktopTest(t, config, true)
-	h.waitStages(h.importStage, func() bool { return h.w.errorText != "" && len(h.w.jobs) == 0 })
+	h.wait(func() bool { return h.w.errorText != "" && len(h.w.jobs) == 0 })
 	items := h.w.client.Engine.Downloads.Snapshot()
 	if len(items) != 1 || items[0].Phase != s.Failed() {
 		t.Fatalf("refused media did not fail its transfer: %+v (%s)", items, h.w.errorText)
