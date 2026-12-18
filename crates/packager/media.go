@@ -396,7 +396,16 @@ func packageTrack(
 	if err != nil {
 		return "", err
 	}
-	if err := writeMediaHeader(out, hlsOptions(root, segment)); err != nil {
+	options := hlsOptions(root, segment)
+	if kind == a.MediaTypeVideo {
+		// A copied picture keeps its B-frames. Negative composition offsets
+		// show its first frame at zero, with the audio and the encoded rungs,
+		// instead of one reorder delay late behind an empty edit. A picture
+		// without B-frames has no offsets, so its bytes do not change.
+		options["avoid_negative_ts"] = "disabled"
+		options["hls_segment_options"] = "movflags=+negative_cts_offsets"
+	}
+	if err := writeMediaHeader(out, options); err != nil {
 		return "", err
 	}
 	if err := copyPackets(ctx, input, source, out, target); err != nil {
