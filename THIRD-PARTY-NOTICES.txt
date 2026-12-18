@@ -3939,7 +3939,7 @@ MyGo shader implementation
 
 
 SQLite is in the public domain. The tailscale/sqlite wrapper license appears above.
-FFmpeg/OpenH264 notices are built from the pinned source releases into the
+FFmpeg/x264 notices are built from the pinned sources into the
 NOTICE.txt shipped with each desktop distribution. Sparkle/WinSparkle licenses
 are copied from their verified archives into native packages.
 

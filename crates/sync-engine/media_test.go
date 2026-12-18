@@ -25,7 +25,9 @@ func TestLinkedFfmpegConfigurationIsVisibleInCi(t *testing.T) {
 			t.Fatalf("linked configuration is missing %s", required)
 		}
 	}
-	if a.FindEncoder(a.CodecIDMp3) != nil || strings.Contains(configuration, "--enable-gpl") ||
+	// The client is GPL-3.0-or-later, so it may link x264; nonfree codecs
+	// could not be distributed at all.
+	if a.FindEncoder(a.CodecIDMp3) != nil || !strings.Contains(configuration, "--enable-libx264") ||
 		strings.Contains(configuration, "--enable-nonfree") {
 		t.Fatal("linked codecs differ from the distributable build")
 	}
