@@ -256,6 +256,7 @@ func (d *desktopSession) ready() {
 	)
 	// After MyGo's own crash log, which App.Run sets up, so that the crash output is the reporter's.
 	d.workspace.reporter.keepCrashes(d.client.Config.Directory)
+	d.window.OnFocus(func() { d.window.Update(d.workspace.focused) })
 	d.window.OnClose(func(event *mygo.CloseEvent) {
 		if !d.permitQuit {
 			event.PreventDefault()

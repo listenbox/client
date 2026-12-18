@@ -586,9 +586,16 @@ func syncSentence(c *ui.Context, heading, detail string) {
 }
 
 func (w *Workspace) unpaidStatus(c *ui.Context, show p.Show) {
-	syncSentence(c, "Choose a plan to keep this podcast in sync.", "")
+	heading := "Choose a plan to keep this podcast in sync."
+	if show.EpisodeCount == 0 {
+		heading = "Choose a plan to import your episodes."
+	}
+	syncSentence(c, heading, "Your episodes import here once the plan starts.")
 	if primaryButton(c, "Choose a plan").Clicked() {
 		if target, err := w.client.Config.UpgradeURL(show.TeamId); err == nil {
+			if show.SourceKind == p.ShowSourceKindVideo {
+				target += "?family=video_hd"
+			}
 			c.OpenURL(target)
 		}
 	}

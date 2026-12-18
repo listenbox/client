@@ -298,38 +298,61 @@ func (app *application) importSource(c *cobra.Command, args []string) error {
 		}
 		return app.importRSS(c.Context(), args[0], slug, team)
 	}
-	team, err := app.importTeam(c.Context(), requestedTeam)
+	return app.importYouTube(c.Context(), args[0], requestedTeam, slug)
+}
+
+func (app *application) importYouTube(ctx context.Context, source, requestedTeam, slug string) error {
+	team, err := app.importTeam(ctx, requestedTeam)
 	if err != nil {
 		return err
 	}
+	planRequired := false
 	show, report, err := app.client.Engine.Import(
-		c.Context(),
+		ctx,
 		app.api,
-		args[0],
+		source,
 		team,
 		slug,
 		p.ShowSourceKindVideo,
 		func(event engine.ImportEvent) {
-			if event.Show != nil && !event.Existing {
-				fmt.Fprintf(
-					os.Stderr,
-					"Created podcast %q. Resume with youtube sync --show %s\n",
-					event.Show.Slug,
-					event.Show.Slug,
-				)
-			}
+			planRequired = planRequired || event.PlanRequired
+			app.printImportEvent(event)
 		},
 	)
 	if err != nil {
 		return err
 	}
 	fmt.Println(show.Slug)
-	fmt.Fprintf(os.Stderr, "%d added, %d skipped\n100%%\n", report.Added, report.Skipped)
+	if !planRequired {
+		fmt.Fprintf(os.Stderr, "%d added, %d skipped\n100%%\n", report.Added, report.Skipped)
+	}
 	location, err := app.config.ShowURL(show.TeamId, show.Id)
 	if err == nil {
 		fmt.Fprintln(os.Stderr, "Open in Listenbox: "+location)
 	}
 	return err
+}
+
+// printImportEvent says what a new podcast needs next: a plan before its episodes import, or a sync to resume.
+func (app *application) printImportEvent(event engine.ImportEvent) {
+	switch {
+	case event.Show == nil || event.Existing:
+	case event.PlanRequired:
+		upgrade, _ := app.config.UpgradeURL(event.Show.TeamId)
+		fmt.Fprintf(
+			os.Stderr,
+			"Created podcast %q. Choose a plan to import its episodes: %s\n",
+			event.Show.Slug,
+			upgrade,
+		)
+	default:
+		fmt.Fprintf(
+			os.Stderr,
+			"Created podcast %q. Resume with youtube sync --show %s\n",
+			event.Show.Slug,
+			event.Show.Slug,
+		)
+	}
 }
 
 func (app *application) importCookies(c *cobra.Command, args []string) error {

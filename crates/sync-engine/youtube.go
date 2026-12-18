@@ -282,6 +282,9 @@ type ImportEvent struct {
 	Show                  *p.Show
 	Existing              bool
 	VideoRemainingSeconds *int64
+	// PlanRequired marks a podcast created for a team without a plan: creating
+	// it is free, and its episodes import once the team chooses one.
+	PlanRequired bool
 }
 
 func (e *Engine) Import(
@@ -1180,14 +1183,11 @@ func packageContentType(name string) string {
 	return contentType
 }
 
+// validateImportPlan refuses a video import its team's plan does not cover. A
+// team without a plan still creates the podcast, which imports nothing until
+// the team chooses one.
 func validateImportPlan(capacity p.ImportCapacity, kind p.ShowSourceKind) error {
-	if !capacity.HasActiveSubscription {
-		return &HTTPError{
-			Status:  http.StatusPaymentRequired,
-			Message: "A paid podcast plan is required for YouTube imports. Choose a plan, then try again.",
-		}
-	}
-	if kind == p.ShowSourceKindVideo && !capacity.VideoAllowed {
+	if capacity.HasActiveSubscription && kind == p.ShowSourceKindVideo && !capacity.VideoAllowed {
 		return &HTTPError{
 			Status: http.StatusPaymentRequired,
 			Message: "A video podcast plan is required to import this playlist as video. Upgrade your " +
@@ -1440,8 +1440,10 @@ func (e *Engine) importAdmitted(
 	if err != nil {
 		return empty, report, err
 	}
-	if err := validateImportStorage(kind, snapshot, capacity); err != nil {
-		return empty, report, err
+	if capacity.HasActiveSubscription {
+		if err := validateImportStorage(kind, snapshot, capacity); err != nil {
+			return empty, report, err
+		}
 	}
 	preparation.Stage = "creating_podcast"
 	emit(preparation)
@@ -1451,6 +1453,10 @@ func (e *Engine) importAdmitted(
 	}
 	if existing {
 		emit(ImportEvent{Show: &show, Existing: true})
+		return show, report, nil
+	}
+	if !capacity.HasActiveSubscription {
+		emit(ImportEvent{Show: &show, PlanRequired: true})
 		return show, report, nil
 	}
 	emit(ImportEvent{Show: &show})

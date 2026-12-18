@@ -311,6 +311,10 @@ func (w *Workspace) refreshCatalog(sync func()) {
 }
 
 func (w *Workspace) applyCatalog(catalog s.Catalog) {
+	unpaid := make(map[string]bool)
+	for _, show := range w.catalog.Shows {
+		unpaid[show.Slug] = !show.HasActiveSubscription
+	}
 	w.catalog = catalog
 	w.retainArtwork()
 	if w.team != "" &&
@@ -333,6 +337,20 @@ func (w *Workspace) applyCatalog(catalog s.Catalog) {
 		}
 	} else {
 		w.loadEpisodes()
+	}
+	// A plan chosen in the browser starts the imports that waited for it.
+	for _, show := range catalog.Shows {
+		if unpaid[show.Slug] && w.syncable(show) {
+			w.sync(show.Slug)
+		}
+	}
+}
+
+// focused rechecks the plan of podcasts that wait for one whenever the window
+// regains focus, as it does when Checkout in the browser is done.
+func (w *Workspace) focused() {
+	if slices.ContainsFunc(w.catalog.Shows, func(show p.Show) bool { return !show.HasActiveSubscription }) {
+		w.refreshCatalog(nil)
 	}
 }
 

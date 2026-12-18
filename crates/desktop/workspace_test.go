@@ -434,15 +434,28 @@ func TestSignInCancelRemainsClickableInANarrowWindow(t *testing.T) {
 	}
 }
 
-func TestUnpaidPodcastOpensItsTeamsUpgradePage(t *testing.T) {
+// A podcast created without a plan asks for one, and the plan the browser
+// starts begins its import as soon as the library learns of it.
+func TestUnpaidPodcastAsksForAPlanThenImports(t *testing.T) {
 	t.Parallel()
 	h := libraryDesktop(t)
 	h.w.catalog.Shows[0].TeamId = "team_fedcba9876543210"
 	h.screen.Frame()
+	if !slices.Contains(h.screen.Texts(), "Choose a plan to import your episodes.") {
+		t.Fatalf("unpaid podcast does not ask for a plan: %q", h.screen.Texts())
+	}
 	h.click("Choose a plan")
 	urls := h.screen.OpenedURLs()
 	if len(urls) != 1 || urls[0] != "https://web.listenbox.app/team_fedcba9876543210/upgrade" {
 		t.Fatal(urls)
+	}
+	paid := h.w.catalog
+	paid.Shows = slices.Clone(paid.Shows)
+	paid.Shows[0].HasActiveSubscription = true
+	h.w.applyCatalog(paid)
+	h.screen.Frame()
+	if _, syncing := h.w.jobs[paid.Shows[0].Slug]; !syncing || slices.Contains(h.screen.Texts(), "Choose a plan") {
+		t.Fatalf("the paid podcast did not start importing: jobs=%v texts=%q", h.w.jobs, h.screen.Texts())
 	}
 }
 

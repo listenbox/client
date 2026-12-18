@@ -435,12 +435,14 @@ paths:
         "401":
           description: Missing or invalid token.
     post:
-      description: Creates a show in the requested team, where the API key creator
+      description: "Creates a show in the requested team, where the API key creator
         must have current write access. A YouTube URL already linked to a
         podcast in that team returns 409 with code show_already_imported and the
         existing show identity. Other teams can import the same URL
         independently. Unavailable slugs for new shows return 409. An optional
         YouTube linkage is shared with the show’s publishing destination.
+        Creating a show needs no plan: importing its episodes does, and sync and
+        episode packages answer 402 until the team has one."
       operationId: createShow
       requestBody:
         required: true
@@ -461,8 +463,6 @@ paths:
           description: Invalid show or YouTube source URL.
         "401":
           description: Missing or invalid token.
-        "402":
-          description: A paid podcast plan is required for YouTube imports.
         "403":
           description: Missing show:create scope or team write access.
         "404":

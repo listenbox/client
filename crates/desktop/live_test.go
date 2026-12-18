@@ -767,23 +767,20 @@ func TestLiveImportPaymentRequired(t *testing.T) {
 	t.Parallel()
 	h, scenario := liveDesktop(t, false)
 	h.beginImport(scenario.Source, scenario.Team, p.ShowSourceKindVideo)
-	h.wait(func() bool { return !h.w.creating && !h.w.loading })
-	if h.w.errorText == "" || len(h.w.catalog.Shows) != 0 || h.w.importSource != scenario.Source {
-		t.Fatal("payment refusal discarded the draft or created a podcast")
+	h.wait(func() bool { return len(h.w.catalog.Shows) == 1 && len(h.w.jobs) == 0 && !h.w.loading })
+	show := h.w.catalog.Shows[0]
+	if h.w.errorText != "" || h.w.selected != show.Slug || show.HasActiveSubscription || show.EpisodeCount != 0 {
+		t.Fatalf("an unpaid import should create only the podcast: error=%q show=%+v", h.w.errorText, show)
 	}
-	h.click("Upgrade plan")
+	h.screen.Frame()
+	if !slices.Contains(h.screen.Texts(), "Choose a plan to import your episodes.") {
+		t.Fatalf("the new podcast does not ask for a plan: %q", h.screen.Texts())
+	}
+	h.click("Choose a plan")
 	opened := h.screen.OpenedURLs()
 	want, _ := h.w.client.Config.UpgradeURL(scenario.Team)
 	if len(opened) == 0 || opened[len(opened)-1] != want+"?family=video_hd" {
-		t.Fatalf("upgrade action: %v", opened)
-	}
-	h.click("YouTube URL")
-	h.screen.Key(ui.Cmd, ui.KeyA)
-	h.screen.Type("invalid")
-	h.click("Import")
-	h.wait(func() bool { return !h.w.creating })
-	if h.w.upgradeURL != "" {
-		t.Fatal("validation retained a previous payment action")
+		t.Fatalf("plan action: %v", opened)
 	}
 }
 
