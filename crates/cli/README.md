@@ -35,7 +35,7 @@ arguments.
 | `listenbox shows update --show SLUG [--title TITLE] [--description TEXT] [--artwork FILE] [DETAILS]` | Update supplied fields; omitted metadata and feed-specific overrides are preserved. |
 | `listenbox shows create --title TITLE --slug SLUG --type TYPE --language LANGUAGE [--artwork FILE] [DETAILS]` | Create an audio or video podcast. |
 | `listenbox shows order --show SLUG [--episode ID]...` | Read feed order, or move the supplied episodes to the front in sequence. |
-| `listenbox shows analytics --show SLUG [--days N \| --from YYYY-MM-DD --to YYYY-MM-DD] [--json]` | Read IAB v2.3-aligned downloads, consumers, top episodes, countries, apps, and devices. |
+| `listenbox shows analytics --show SLUG [--days N \| --from YYYY-MM-DD --to YYYY-MM-DD] [--json]` | Read downloads, counted following the IAB Tech Lab Podcast Technical Measurement Guidelines v2.3, with consumers, top episodes, countries, apps, and devices. |
 | `listenbox youtube sync [--show SLUG] [--watch]` | Sync all eligible YouTube shows across all teams, or one saved source. |
 | `listenbox shows delete --show SLUG --yes` | Delete a podcast. |
 | `listenbox episodes list --show SLUG [--limit N]` | List episode IDs across all pages. |

@@ -21,7 +21,7 @@ const (
 func (app *application) analyticsCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "analytics",
-		Short: "Read IAB v2.3-aligned show analytics",
+		Short: "Read show downloads and podcast consumers",
 		Args:  cobra.NoArgs,
 		RunE:  app.showAnalytics,
 	}
@@ -114,7 +114,8 @@ func printShowAnalytics(report p.ShowAnalytics) {
 	printAnalyticsApps(report.Apps, report.UnattributedAppDownloads)
 	printAnalyticsDevices(report.Devices, report.UnattributedDeviceDownloads)
 	fmt.Printf(
-		"\nMethodology: %s (IAB v2.3-aligned; Listenbox is not IAB certified.)\n",
+		"\nMethodology: %s. Downloads are counted following the IAB Tech Lab Podcast "+
+			"Technical Measurement Guidelines v2.3.\n",
 		report.MethodologyVersion,
 	)
 }

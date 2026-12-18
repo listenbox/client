@@ -842,12 +842,13 @@ paths:
           $ref: "#/components/responses/YouTubeSyncStoppedResponse"
   /s/shows/{show_slug}/analytics:
     get:
-      description: Read IAB v2.3-aligned download and podcast consumer analytics for
-        an accessible show over a UTC date range (inclusive from, exclusive to;
-        max 366 UTC days; defaults to the last 30 UTC days through today).
-        Includes previous-period comparison, daily trend, top episodes,
-        published episode release dates, countries and regions, listening apps,
-        and device categories. Requires show:read.
+      description: Read download and podcast consumer analytics for an accessible show
+        over a UTC date range (inclusive from, exclusive to; max 366 UTC days;
+        defaults to the last 30 UTC days through today). Includes
+        previous-period comparison, daily trend, top episodes, published episode
+        release dates, countries and regions, listening apps, and device
+        categories. Downloads are counted following the IAB Tech Lab Podcast
+        Technical Measurement Guidelines v2.3. Requires show:read.
       operationId: getShowAnalytics
       parameters:
         - name: show_slug
@@ -3121,9 +3122,10 @@ components:
         - activated_at
       additionalProperties: false
     ShowAnalytics:
-      description: IAB v2.3-aligned download and podcast consumer analytics for one
-        show across a UTC date range, with supplemental episode, geography, app,
-        and device breakdowns. Listenbox is not IAB certified.
+      description: Download and podcast consumer analytics for one show across a UTC
+        date range, with supplemental episode, geography, app, and device
+        breakdowns. Downloads are counted following the IAB Tech Lab Podcast
+        Technical Measurement Guidelines v2.3.
       type: object
       properties:
         show:
