@@ -1,4 +1,4 @@
-package syncengine
+package packager
 
 /*
 #cgo pkg-config: --static libavformat libavdevice libavfilter libavcodec libswresample libswscale libavutil

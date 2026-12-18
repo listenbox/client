@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/listenbox/client/crates/packager"
 	engine "github.com/listenbox/client/crates/sync-engine"
 	p "github.com/listenbox/client/crates/sync-engine/publicapi"
 	"github.com/spf13/cobra"
@@ -142,7 +143,7 @@ func showCreation(c *cobra.Command) (p.CreateShow, error) {
 	if err != nil {
 		return p.CreateShow{}, err
 	}
-	language, err := engine.Language(flagString(c, languageFlag))
+	language, err := packager.Language(flagString(c, languageFlag))
 	if err != nil {
 		return p.CreateShow{}, err
 	}
@@ -282,7 +283,7 @@ func showUpdateMetadata(c *cobra.Command) (p.UpdateShow, error) {
 	}
 	language := optionalFlag(c, languageFlag)
 	if language != nil {
-		value, err := engine.Language(*language)
+		value, err := packager.Language(*language)
 		if err != nil {
 			return p.UpdateShow{}, err
 		}

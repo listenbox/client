@@ -1,4 +1,4 @@
-package syncengine
+package packager
 
 import (
 	"context"
@@ -14,6 +14,13 @@ import (
 
 	a "github.com/asticode/go-astiav"
 )
+
+func requireNoError(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
 
 func mediaFixture(name string) string { return filepath.Join("tests", "fixtures", "media", name) }
 func TestLinkedFfmpegConfigurationIsVisibleInCi(t *testing.T) {
@@ -104,8 +111,8 @@ func decodedMedia(t *testing.T, path string, kind a.MediaType) {
 
 func preparedAudio(t *testing.T, name string) {
 	t.Helper()
-	output := filepath.Join(t.TempDir(), preparedAudioName)
-	requireNoError(t, PrepareAudio(t.Context(), mediaFixture(name), output, nil))
+	output := filepath.Join(t.TempDir(), AudioName)
+	requireNoError(t, PrepareAudio(t.Context(), mediaFixture(name), output, nil, nil))
 	stat, err := os.Stat(output)
 	requireNoError(t, err)
 	if stat.Size() < 5000 || stat.Size() > 60000 {
@@ -147,13 +154,13 @@ func prepareVideoFixture(t *testing.T, separate, long bool) string {
 		// #nosec G703 -- The test owns the configured temporary profile and artifact paths.
 		requireNoError(t, os.WriteFile(filepath.Join(directory, to), raw, 0o600))
 	}
-	copyFile(name, "source-video")
+	copyFile(name, SourceVideoName)
 	if separate {
-		copyFile(audio, "source-audio")
+		copyFile(audio, SourceAudioName)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	defer cancel()
-	seconds, err := PrepareVideo(ctx, directory, separate, 1080, "en", nil)
+	seconds, err := PrepareVideo(ctx, directory, separate, 1080, "en", nil, nil)
 	requireNoError(t, err)
 	if (!long && (seconds < 2 || seconds > 3)) || (long && (seconds < 8 || seconds > 9)) {
 		t.Fatalf("duration=%d", seconds)
@@ -164,11 +171,11 @@ func prepareVideoFixture(t *testing.T, separate, long bool) string {
 func assertVideoPackage(t *testing.T, separate bool) {
 	t.Helper()
 	directory := prepareVideoFixture(t, separate, false)
-	audio := filepath.Join(directory, preparedAudioName)
+	audio := filepath.Join(directory, AudioName)
 	fast, err := FastStart(audio)
 	requireNoError(t, err)
 	if !fast {
-		t.Fatal(preparedAudioName, "is not fast start")
+		t.Fatal(AudioName, "is not fast start")
 	}
 	decodedMedia(t, audio, a.MediaTypeAudio)
 	// Video is HLS only: no progressive MP4 sits beside the package.
@@ -246,7 +253,7 @@ func TestStillVideoIsSizedByItsPicture(t *testing.T) {
 	requireNoError(t, os.WriteFile(filepath.Join(directory, "source-video"), raw, 0o600))
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	defer cancel()
-	_, err = PrepareVideo(ctx, directory, false, 1080, "en", nil)
+	_, err = PrepareVideo(ctx, directory, false, 1080, "en", nil, nil)
 	requireNoError(t, err)
 	renditions, err := os.ReadDir(filepath.Join(directory, "hls", "video"))
 	requireNoError(t, err)
@@ -269,10 +276,10 @@ func TestInvalidAudioFailsWithoutLeavingAnOutput(t *testing.T) {
 		"invalid",
 	), filepath.Join(
 		directory,
-		preparedAudioName,
+		AudioName,
 	)
 	requireNoError(t, os.WriteFile(source, []byte("not a media container"), 0o600))
-	if err := PrepareAudio(t.Context(), source, output, nil); err == nil {
+	if err := PrepareAudio(t.Context(), source, output, nil, nil); err == nil {
 		t.Fatal("invalid audio succeeded")
 	}
 	if _, err := os.Stat(output); !os.IsNotExist(err) {
@@ -286,11 +293,12 @@ func TestCancelledPreparationDoesNotCreateOutput(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	output := filepath.Join(t.TempDir(), preparedAudioName)
+	output := filepath.Join(t.TempDir(), AudioName)
 	if err := PrepareAudio(
 		ctx,
 		mediaFixture("opus.webm"),
 		output,
+		nil,
 		nil,
 	); !errors.Is(
 		err,
