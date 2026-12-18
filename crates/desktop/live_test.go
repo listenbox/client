@@ -801,9 +801,10 @@ func TestLiveErrorReports(t *testing.T) {
 	if len(items) != 1 || items[0].Phase != s.Failed() {
 		t.Fatalf("refused media did not fail its transfer: %+v (%s)", items, h.w.failures[scenario.Slug].text)
 	}
-	// The banner counts what failed in words; the episode says why.
-	if h.w.errorText != "1 episode couldn't sync." || items[0].Error != s.ErrMediaUnavailable.Error() {
-		t.Fatalf("failure reads %q, episode %q", h.w.errorText, items[0].Error)
+	// The podcast's page counts what failed in words; the episode says why.
+	text := h.w.failures[scenario.Slug].text
+	if text != "1 episode couldn't sync." || items[0].Error != s.ErrMediaUnavailable.Error() {
+		t.Fatalf("failure reads %q, episode %q", text, items[0].Error)
 	}
 	h.w.reporter.shutdown()
 }
