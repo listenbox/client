@@ -159,6 +159,111 @@ paths:
           description: Missing or invalid token.
         "403":
           description: API key is missing team:read or its creator is no longer a member.
+  /s/team/apple-podcasts:
+    get:
+      description: Read the team's Podcasts Connect API key, without its private key,
+        and how far each video podcast's video has reached Apple Podcasts.
+      operationId: getApplePodcasts
+      parameters:
+        - name: team_id
+          in: query
+          schema:
+            $ref: "#/components/schemas/TeamID"
+            description: Team to act on, any team the API key's creator belongs to. Defaults
+              to the team the key was made in.
+      security:
+        - ApiKeyAuth: []
+      responses:
+        "200":
+          description: "200"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApplePodcasts"
+        "400":
+          description: "400"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErr"
+        "401":
+          description: Missing or invalid token.
+        "403":
+          description: API key is missing team:read or its creator is no longer a member.
+  /s/team/apple-podcasts/key:
+    put:
+      description: Check a Podcasts Connect API key from the podcaster's own account
+        with Apple, store it sealed and deliver every video podcast's video to
+        Apple Podcasts.
+      operationId: saveApplePodcastsKey
+      parameters:
+        - name: team_id
+          in: query
+          schema:
+            $ref: "#/components/schemas/TeamID"
+            description: Team to act on, any team the API key's creator belongs to. Defaults
+              to the team the key was made in.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveApplePodcastsKey"
+      security:
+        - ApiKeyAuth: []
+      responses:
+        "200":
+          description: "200"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApplePodcasts"
+        "400":
+          description: "400"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErr"
+        "401":
+          description: Missing or invalid token.
+        "403":
+          description: API key is missing team:manage or its creator is not an owner.
+        "422":
+          description: Not a Podcasts Connect API key, or Apple refused it.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApplePodcastsKeyProblem"
+        "502":
+          description: Podcasts Connect could not be reached.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApplePodcastsKeyProblem"
+    delete:
+      operationId: deleteApplePodcastsKey
+      parameters:
+        - name: team_id
+          in: query
+          schema:
+            $ref: "#/components/schemas/TeamID"
+            description: Team to act on, any team the API key's creator belongs to. Defaults
+              to the team the key was made in.
+      security:
+        - ApiKeyAuth: []
+      responses:
+        "204":
+          description: Key forgotten. Videos Apple already has stay there.
+        "400":
+          description: "400"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErr"
+        "401":
+          description: Missing or invalid token.
+        "403":
+          description: API key is missing team:manage or its creator is not an owner.
   /s/team/invitations:
     post:
       operationId: createTeamInvitation
@@ -2148,6 +2253,105 @@ components:
         - members
         - invitations
       additionalProperties: false
+    ApplePodcastsKey:
+      type: object
+      properties:
+        issuer_id:
+          $ref: "#/components/schemas/NonEmptyString"
+        key_id:
+          $ref: "#/components/schemas/NonEmptyString"
+        verified_at:
+          $ref: "#/components/schemas/UnixMillis"
+        problem:
+          type: string
+          minLength: 1
+          description: Why Apple stopped taking deliveries with this key, in plain words.
+      required:
+        - issuer_id
+        - key_id
+        - verified_at
+      additionalProperties: false
+    ShowID:
+      type: string
+      pattern: ^shw_
+    ApplePodcastsShow:
+      type: object
+      properties:
+        show_id:
+          $ref: "#/components/schemas/ShowID"
+        title:
+          $ref: "#/components/schemas/NonEmptyString"
+        apple_show_id:
+          $ref: "#/components/schemas/NonEmptyString"
+        video_enabled:
+          type: boolean
+          description: Whether Apple turned on video for the show. Listenbox delivers
+            either way.
+        delivered:
+          minimum: 0
+          description: Episodes whose video Apple holds.
+          type: integer
+          format: int64
+        waiting:
+          minimum: 0
+          description: Episodes whose video Apple doesn't hold yet.
+          type: integer
+          format: int64
+        problem:
+          type: string
+          minLength: 1
+          description: What keeps this show's video from Apple Podcasts, in plain words.
+      required:
+        - show_id
+        - title
+        - video_enabled
+        - delivered
+        - waiting
+      additionalProperties: false
+    ApplePodcasts:
+      type: object
+      properties:
+        key:
+          $ref: "#/components/schemas/ApplePodcastsKey"
+        shows:
+          type: array
+          items:
+            $ref: "#/components/schemas/ApplePodcastsShow"
+      required:
+        - shows
+      additionalProperties: false
+    SaveApplePodcastsKey:
+      type: object
+      properties:
+        issuer_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        key_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        private_key:
+          type: string
+          minLength: 1
+          maxLength: 8192
+          description: The whole .p8 file Podcasts Connect downloaded once. Listenbox
+            never returns it.
+      required:
+        - issuer_id
+        - key_id
+        - private_key
+      additionalProperties: false
+    ApplePodcastsKeyProblem:
+      type: object
+      properties:
+        message:
+          type: string
+          minLength: 1
+          description: Why the key was not saved, in plain words.
+      required:
+        - message
+      additionalProperties: false
     CreateTeamInvitation:
       type: object
       properties:
@@ -2251,9 +2455,6 @@ components:
       required:
         - category
       additionalProperties: false
-    ShowID:
-      type: string
-      pattern: ^shw_
     ShowSlug:
       type: string
       description: Globally unique CLI show selector and Listenbox-owned website host

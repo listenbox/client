@@ -149,6 +149,7 @@ func (app *application) commands() *cobra.Command {
 		app.showCommands(),
 		app.episodeCommands(),
 		app.memberCommands(),
+		app.appleCommands(),
 	)
 	return root
 }
