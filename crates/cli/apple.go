@@ -84,7 +84,7 @@ func (app *application) setAppleKey(c *cobra.Command, _ []string) error {
 }
 
 func readAppleKeyFile(path string) (string, error) {
-	file, err := os.Open(path) //nolint:gosec // The person names their own key file.
+	file, err := os.Open(path)
 	if err != nil {
 		return "", fmt.Errorf("read --key-file: %w", err)
 	}
@@ -136,7 +136,7 @@ func printAppleStatus(status p.ApplePodcasts) {
 		return
 	}
 	fmt.Printf("Key %s, issuer %s, checked %s\n", status.Key.KeyId, status.Key.IssuerId,
-		time.UnixMilli(status.Key.VerifiedAt).Local().Format(time.DateTime))
+		time.UnixMilli(status.Key.VerifiedAt).UTC().Format(time.RFC3339))
 	if status.Key.Problem != nil {
 		fmt.Println(*status.Key.Problem)
 	}
