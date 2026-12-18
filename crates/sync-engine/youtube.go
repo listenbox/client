@@ -1070,7 +1070,7 @@ func (t *packageUpload) signedPart(
 		if upload.ObjectIndex == int64(ordinal) {
 			for _, part := range upload.Parts {
 				if part.PartNumber == number &&
-					part.ExpiresAt > t.api.Clock.Now().UnixMilli()+30000 {
+					part.ExpiresAt > t.api.Clock.Now().Add(signatureMargin).UnixMilli() {
 					part := part
 					signed = &part
 					break

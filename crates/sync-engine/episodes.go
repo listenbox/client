@@ -219,6 +219,11 @@ func (api *API) uploadEpisodeSource(
 	return finalizeEpisodeUpload(resumePath, record)
 }
 
+// sourcePartBatch bounds how many source parts are signed at once. A batch is
+// signed right before its parts upload, so its signatures need only outlast
+// those parts, never the whole file.
+const sourcePartBatch = 2
+
 func (api *API) uploadMissingEpisodeParts(
 	ctx context.Context,
 	path, resumePath string,
@@ -227,26 +232,24 @@ func (api *API) uploadMissingEpisodeParts(
 	missing []int32,
 	diagnostics io.Writer,
 ) error {
-	var signed p.PresignedEpisodeUploadParts
-	if err := api.JSON(
-		ctx,
-		"POST",
-		"/s/episode-upload-sessions/"+record.SessionID+"/parts/presign",
-		p.PresignEpisodeUploadSessionParts{PartNumbers: missing},
-		&signed,
-	); err != nil {
-		return err
-	}
-	pending := make(map[int32]bool)
-	for _, number := range missing {
-		pending[number] = true
-	}
-	for _, part := range signed.Parts {
-		number := part.PartNumber
-		if !pending[number] {
-			return fmt.Errorf("unexpected or duplicate signed part %d", number)
+	var signed []p.PresignedEpisodeUploadPart
+	for index, number := range missing {
+		// Sign the next batch once this one is used up or about to expire. A
+		// fresh batch is used as it comes: a clock that read it as expiring
+		// would read every new one the same way.
+		if len(signed) == 0 || signed[0].ExpiresAt <= api.Clock.Now().Add(signatureMargin).UnixMilli() {
+			var err error
+			signed, err = api.signSourceParts(
+				ctx,
+				record.SessionID,
+				missing[index:min(index+sourcePartBatch, len(missing))],
+			)
+			if err != nil {
+				return err
+			}
 		}
-		delete(pending, number)
+		part := signed[0]
+		signed = signed[1:]
 		offset := (int64(number) - 1) * partSize
 		size := min(partSize, record.FileByteLength-offset)
 		etag, err := api.UploadPart(ctx, path, offset, size, "PUT", part.UploadUrl, nil)
@@ -267,10 +270,34 @@ func (api *API) uploadMissingEpisodeParts(
 		}
 		savedEpisodeProgress(diagnostics, *record)
 	}
-	if len(pending) > 0 {
-		return errors.New("signed response omitted upload parts")
-	}
 	return nil
+}
+
+// signSourceParts signs the given ascending source parts, returned in order.
+func (api *API) signSourceParts(
+	ctx context.Context,
+	sessionID string,
+	numbers []int32,
+) ([]p.PresignedEpisodeUploadPart, error) {
+	var signed p.PresignedEpisodeUploadParts
+	if err := api.JSON(
+		ctx,
+		"POST",
+		"/s/episode-upload-sessions/"+sessionID+"/parts/presign",
+		p.PresignEpisodeUploadSessionParts{PartNumbers: numbers},
+		&signed,
+	); err != nil {
+		return nil, err
+	}
+	if len(signed.Parts) != len(numbers) {
+		return nil, errors.New("signed response omitted upload parts")
+	}
+	for index, part := range signed.Parts {
+		if part.PartNumber != numbers[index] {
+			return nil, fmt.Errorf("unexpected signed part %d", part.PartNumber)
+		}
+	}
+	return signed.Parts, nil
 }
 
 func (api *API) waitForEpisode(

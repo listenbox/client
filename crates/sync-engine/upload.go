@@ -23,6 +23,9 @@ type uploadReader struct {
 
 const (
 	uploadIdleTimeout = time.Minute
+	// signatureMargin is the least lifetime a signed upload URL must have left
+	// for an upload to start with it; one closer to expiry is signed again.
+	signatureMargin = 30 * time.Second
 )
 
 func (r *uploadReader) Read(bytes []byte) (int, error) {
