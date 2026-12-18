@@ -169,7 +169,7 @@ func (s liveSegments) fetch(ctx context.Context, sequence, head int64) ([]byte, 
 		response.Body.Close()
 		return nil, fmt.Errorf("live segment %d of %d is unavailable", sequence, head)
 	default:
-		return nil, errors.New("download source: " + responseError(response).Error())
+		return nil, fmt.Errorf("%w: %s", errSourceDownload, responseError(response).Error())
 	}
 }
 

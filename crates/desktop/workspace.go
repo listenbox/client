@@ -222,7 +222,7 @@ type failure struct {
 
 // explain is the notice for err, from a podcast of team when team is set.
 func (w *Workspace) explain(err error, team string) failure {
-	shown := failure{text: err.Error(), signIn: errors.Is(err, s.ErrSignInRequired)}
+	shown := failure{text: s.Explain(err), signIn: errors.Is(err, s.ErrSignInRequired)}
 	var response *s.HTTPError
 	if errors.As(err, &response) && response.Status == http.StatusPaymentRequired && team != "" {
 		shown.upgradeURL, _ = w.client.Config.UpgradeURL(team)

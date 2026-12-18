@@ -501,10 +501,12 @@ work:
 				if item.Attempt != 1 || item.Error == "" {
 					t.Fatal("retry lost its first transport error", item)
 				}
-				if settings.Mode == dnsFailureScenario && !strings.Contains(item.Error, "lookup") {
+				offline := "Couldn't connect. Check your internet connection and sync again."
+				if settings.Mode == dnsFailureScenario && item.Error != offline {
 					t.Fatal(item.Error)
 				}
-				if settings.Mode == "server" && !strings.Contains(item.Error, "HTTP 5") {
+				unanswered := "Listenbox isn't answering right now. Sync again in a few minutes."
+				if settings.Mode == "server" && item.Error != unanswered {
 					t.Fatal(item.Error)
 				}
 				stopped = true

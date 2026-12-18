@@ -167,7 +167,7 @@ func readUploadResponse(response *http.Response) error {
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		// Preserve the prepared package for explicit resume after storage
 		// rejects a part. API status retries belong to API requests.
-		return errors.New("upload source part: " + responseError(response).Error())
+		return fmt.Errorf("%w: %s", errStorageUpload, responseError(response).Error())
 	}
 	_, err := ReadBounded(response.Body, errorResponseLimit)
 	return err

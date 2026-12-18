@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"path/filepath"
 	"sync"
@@ -525,7 +526,7 @@ func (r *syncRun) transferVideo(
 			item.Error = ""
 		case transferErr != nil:
 			item.Phase = Failed()
-			item.Error = Redact(transferErr.Error())
+			item.Error = Explain(transferErr)
 		case reason != "":
 			item.Phase = Skipped()
 			item.Reason = reason
@@ -535,9 +536,12 @@ func (r *syncRun) transferVideo(
 			item.Uploaded = item.UploadTotal
 		}
 	})
-	if transferErr != nil && ctx.Err() == nil && !errors.Is(transferErr, ErrRateLimited) &&
-		r.engine.TransferFailed != nil {
-		r.engine.TransferFailed(transferErr)
+	if transferErr != nil && ctx.Err() == nil {
+		// The episode shows a sentence; the log keeps what failed.
+		slog.Info("transfer failed", "item", id, "error", Redact(transferErr.Error()))
+		if !errors.Is(transferErr, ErrRateLimited) && r.engine.TransferFailed != nil {
+			r.engine.TransferFailed(transferErr)
+		}
 	}
 	if err := r.engine.saveOutcome(ctx, r.journal, r.origin, r.slug, id); err != nil {
 		transferErr = err
@@ -594,9 +598,10 @@ func (r *syncRun) retryVideo(
 		if ctx.Err() != nil || !retryable(transferErr) || attempt == 5 {
 			break
 		}
+		slog.Info("transfer will retry", "item", id, "attempt", attempt, "error", Redact(transferErr.Error()))
 		r.engine.Downloads.update(
 			id,
-			func(item *Download) { item.Error = Redact(transferErr.Error()); item.Phase = Retrying() },
+			func(item *Download) { item.Error = Explain(transferErr); item.Phase = Retrying() },
 		)
 		if err := r.engine.saveOutcome(ctx, r.journal, r.origin, r.slug, id); err != nil {
 			transferErr = err

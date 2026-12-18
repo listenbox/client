@@ -126,7 +126,7 @@ func (api *API) probeMediaStream(ctx context.Context, source MediaStream) (media
 		return mediaProbe{}, ErrMediaUnavailable
 	}
 	if response.StatusCode != http.StatusPartialContent {
-		return mediaProbe{}, errors.New("download source: " + responseError(response).Error())
+		return mediaProbe{}, fmt.Errorf("%w: %s", errSourceDownload, responseError(response).Error())
 	}
 	response.Body.Close()
 	if head, ok := liveHead(response); ok {
@@ -187,7 +187,7 @@ func (d *rangeDownload) downloadRange(ctx context.Context, start int64) error {
 		return ErrMediaUnavailable
 	}
 	if response.StatusCode != http.StatusPartialContent {
-		return errors.New("download source: " + responseError(response).Error())
+		return fmt.Errorf("%w: %s", errSourceDownload, responseError(response).Error())
 	}
 	if response.Header.Get(
 		"Content-Range",
