@@ -449,6 +449,18 @@ func TestUnpaidPodcastAsksForAPlanThenImports(t *testing.T) {
 	if len(urls) != 1 || urls[0] != "https://web.listenbox.app/team_fedcba9876543210/upgrade" {
 		t.Fatal(urls)
 	}
+	if directory := os.Getenv("LISTENBOX_UI_REVIEW_DIR"); directory != "" {
+		h.w.ready[h.w.catalog.Shows[0].Id] = 42
+		h.screen.SetSize(1080, 760)
+		h.screen.Frame()
+		// #nosec G703 -- The test owns the configured temporary profile and artifact paths.
+		desktopNoError(t, os.MkdirAll(directory, 0o700))
+		// #nosec G703 -- The test owns the configured temporary profile and artifact paths.
+		file, err := os.Create(filepath.Join(directory, "desktop-ready-to-import.png"))
+		desktopNoError(t, err)
+		desktopNoError(t, png.Encode(file, h.screen.Image()))
+		desktopNoError(t, file.Close())
+	}
 	paid := h.w.catalog
 	paid.Shows = slices.Clone(paid.Shows)
 	paid.Shows[0].HasActiveSubscription = true

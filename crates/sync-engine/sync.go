@@ -184,6 +184,30 @@ func (e *Engine) Once(ctx context.Context, api *API, slug string) (Report, error
 	return report, err
 }
 
+// SourceVideos counts the videos a show's sync would import from its YouTube source. It reads
+// YouTube only, the way a sync lists its source: nothing is downloaded or uploaded, so it needs
+// no plan.
+func (e *Engine) SourceVideos(ctx context.Context, api *API, show p.Show) (int, error) {
+	collection := stringValue(show.Youtube.Url)
+	if collection == "" {
+		return 0, errors.New("this podcast has no linked YouTube playlist, channel or video")
+	}
+	source, err := url.Parse(collection)
+	if err != nil {
+		return 0, err
+	}
+	youtube, err := NewYouTube(ctx, api)
+	if err != nil {
+		return 0, err
+	}
+	defer youtube.Close()
+	snapshot, err := syncSourceSnapshot(ctx, youtube, source, nil, collection)
+	if err != nil {
+		return 0, err
+	}
+	return len(snapshot.Present), nil
+}
+
 func (e *Engine) sync(
 	ctx context.Context,
 	api *API,

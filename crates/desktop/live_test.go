@@ -763,6 +763,11 @@ func TestLiveChannelScope(t *testing.T) {
 	}
 }
 
+// Without a plan, Import creates the podcast and lists what it would import,
+// uploading nothing; the plan chosen in the browser starts the import once the
+// app has focus again.
+//
+//nolint:cyclop // One journey from the free podcast through the plan to its first import.
 func TestLiveImportPaymentRequired(t *testing.T) {
 	t.Parallel()
 	h, scenario := liveDesktop(t, false)
@@ -773,14 +778,24 @@ func TestLiveImportPaymentRequired(t *testing.T) {
 		t.Fatalf("an unpaid import should create only the podcast: error=%q show=%+v", h.w.errorText, show)
 	}
 	h.screen.Frame()
-	if !slices.Contains(h.screen.Texts(), "Choose a plan to import your episodes.") {
-		t.Fatalf("the new podcast does not ask for a plan: %q", h.screen.Texts())
+	h.wait(func() bool { return h.w.ready[show.Id] >= 0 })
+	h.screen.Frame()
+	texts := h.screen.Texts()
+	if !slices.Contains(texts, "1 episode ready to import") || !slices.Contains(texts, "Choose a plan to import them.") {
+		t.Fatalf("the new podcast does not count what it would import: %q", texts)
 	}
 	h.click("Choose a plan")
 	opened := h.screen.OpenedURLs()
 	want, _ := h.w.client.Config.UpgradeURL(scenario.Team)
 	if len(opened) == 0 || opened[len(opened)-1] != want+"?family=video_hd" {
 		t.Fatalf("plan action: %v", opened)
+	}
+	h.control(scenario, "subscribe")
+	h.w.focused()
+	h.waitLaunchSync(show.Slug)
+	h.wait(func() bool { return len(h.w.jobs) == 0 })
+	if h.w.reports[show.Slug].Added != 1 || h.w.failures[show.Slug].text != "" {
+		t.Fatalf("the paid podcast did not import: report=%+v failure=%+v", h.w.reports[show.Slug], h.w.failures[show.Slug])
 	}
 }
 

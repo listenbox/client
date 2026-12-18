@@ -232,6 +232,15 @@ func (c *Client) Import(
 	return c.Engine.Import(ctx, api, source, team, "", kind, event)
 }
 
+// SourceVideos counts the videos show's YouTube source holds for import, without importing any.
+func (c *Client) SourceVideos(ctx context.Context, show p.Show) (int, error) {
+	api, err := c.API(ctx)
+	if err != nil {
+		return 0, err
+	}
+	return c.Engine.SourceVideos(ctx, api, show)
+}
+
 func (c *Client) Sync(ctx context.Context, slug string) (Report, error) {
 	api, err := c.API(ctx)
 	if err != nil {

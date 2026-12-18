@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"slices"
@@ -54,14 +55,17 @@ type Workspace struct {
 	// failures is each podcast's last sync failure, shown on its own page;
 	// busy is each podcast whose sync found another client on this computer
 	// already syncing it; passes is each running sync's pass after imports.
-	failures                                map[string]failure
-	busy                                    map[string]bool
-	passes                                  map[string]s.Pass
-	items                                   []s.Download
-	artwork                                 map[string]*ui.Bitmap
-	artworkPending                          map[string]bool
-	artworkOrder                            []string
-	artworkGeneration                       uint64
+	failures          map[string]failure
+	busy              map[string]bool
+	passes            map[string]s.Pass
+	items             []s.Download
+	artwork           map[string]*ui.Bitmap
+	artworkPending    map[string]bool
+	artworkOrder      []string
+	artworkGeneration uint64
+	// ready is how many videos each unpaid podcast's YouTube source holds
+	// for its first import, by show ID: -1 while listing or when it failed.
+	ready                                   map[string]int
 	errorText, upgradeURL                   string
 	signInRequired                          bool
 	importOpen, creating                    bool
@@ -90,7 +94,7 @@ func newWorkspace(client *s.Client, post func(func()), quit func()) *Workspace {
 		reports:  make(map[string]s.Report),
 		failures: make(map[string]failure), busy: make(map[string]bool),
 		artwork: make(map[string]*ui.Bitmap), artworkPending: make(map[string]bool),
-		importKind: p.ShowSourceKindAudio,
+		ready: make(map[string]int), importKind: p.ShowSourceKindAudio,
 	}
 	client.Engine.ArtworkKnown = w.artworkKnown
 	w.newLifetime()
@@ -428,6 +432,7 @@ func (w *Workspace) stop(logout bool) {
 			w.jobs, w.paused = make(map[string]context.CancelFunc), make(map[string]bool)
 			w.reports = make(map[string]s.Report)
 			w.failures, w.busy, w.passes = make(map[string]failure), make(map[string]bool), nil
+			w.ready = make(map[string]int)
 			w.settingsOpen, w.importOpen, w.creating, w.cookieBusy = false, false, false, false
 			w.clearArtwork()
 			w.showError(err, "")
@@ -595,6 +600,30 @@ func (w *Workspace) syncAll() {
 // and not publishing from Listenbox to YouTube.
 func (w *Workspace) syncable(show p.Show) bool {
 	return show.HasActiveSubscription && !w.paused[show.Slug] && !s.PublishesToYouTube(show)
+}
+
+// readyEpisodes is how many videos show's YouTube source holds for its first
+// import, listed once per session from YouTube alone, which needs no plan.
+// known is false while the list loads, and when it could not be read.
+func (w *Workspace) readyEpisodes(show p.Show) (int, bool) {
+	if ready, asked := w.ready[show.Id]; asked {
+		return ready, ready >= 0
+	}
+	if w.stopping {
+		return 0, false
+	}
+	w.ready[show.Id] = -1
+	w.launch(func(ctx context.Context) func() {
+		count, err := w.client.SourceVideos(ctx, show)
+		return func() {
+			if err != nil {
+				slog.Warn("list the YouTube source of an unpaid podcast", "show", show.Slug, "error", err)
+				return
+			}
+			w.ready[show.Id] = count
+		}
+	})
+	return 0, false
 }
 
 func (w *Workspace) sync(slug string) {

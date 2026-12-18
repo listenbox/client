@@ -1299,8 +1299,6 @@ paths:
           description: Unsupported artwork upload.
         "401":
           description: Missing or invalid token.
-        "402":
-          description: An audio plan is required to upload files.
         "403":
           description: Missing show:create or show:update permission.
         "404":

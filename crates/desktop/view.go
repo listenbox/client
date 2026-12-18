@@ -585,12 +585,17 @@ func syncSentence(c *ui.Context, heading, detail string) {
 	})
 }
 
+// unpaidStatus is the plan an unpaid podcast needs before its sync uploads
+// anything: a new podcast counts the episodes ready to import first.
 func (w *Workspace) unpaidStatus(c *ui.Context, show p.Show) {
-	heading := "Choose a plan to keep this podcast in sync."
+	heading, detail := "Choose a plan to keep this podcast in sync.", "Your episodes import here once the plan starts."
 	if show.EpisodeCount == 0 {
 		heading = "Choose a plan to import your episodes."
+		if count, known := w.readyEpisodes(show); known && count > 0 {
+			heading, detail = readyToImport(count), "Choose a plan to import them."
+		}
 	}
-	syncSentence(c, heading, "Your episodes import here once the plan starts.")
+	syncSentence(c, heading, detail)
 	if primaryButton(c, "Choose a plan").Clicked() {
 		if target, err := w.client.Config.UpgradeURL(show.TeamId); err == nil {
 			if show.SourceKind == p.ShowSourceKindVideo {
@@ -599,6 +604,13 @@ func (w *Workspace) unpaidStatus(c *ui.Context, show p.Show) {
 			c.OpenURL(target)
 		}
 	}
+}
+
+func readyToImport(count int) string {
+	if count == 1 {
+		return "1 episode ready to import"
+	}
+	return fmt.Sprintf("%d episodes ready to import", count)
 }
 
 func (w *Workspace) publishingStatus(c *ui.Context, show p.Show) {
