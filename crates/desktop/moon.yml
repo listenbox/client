@@ -58,8 +58,10 @@ tasks:
   build-e2e:
     deps: [client:prerequisites]
     command: mise -C ../.. exec -- go test -c -o crates/desktop/dist/listenbox-desktop-e2e ./crates/desktop
-    inputs: ['@group(sources)', 'project://client?group=sources']
+    inputs: ['@group(sources)', 'project://client?group=sources', 'project://client?group=embedded']
     outputs: [dist/listenbox-desktop-e2e]
+    options:
+      cache: true
   dev:
     description: Hot-reload the desktop app against the local API and Dashboard from the root dev task.
     deps: [client:prerequisites, ~:build-config]

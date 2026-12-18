@@ -13,5 +13,7 @@ tasks:
     deps: [client:prerequisites]
     script: |
       mise -C ../.. exec -- go test -c -o crates/sync-engine/dist/listenbox-network-e2e ./crates/sync-engine
-    inputs: ['@group(sources)', 'project://client?group=sources']
+    inputs: ['@group(sources)', 'project://client?group=sources', 'project://client?group=embedded']
     outputs: [dist/listenbox-network-e2e]
+    options:
+      cache: true

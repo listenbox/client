@@ -18,8 +18,10 @@ tasks:
   build:
     deps: [client:prerequisites]
     script: mise -C ../.. exec -- go build -buildvcs=false -o crates/cli/dist/listenbox ./crates/cli
-    inputs: ['@group(sources)', 'project://client?group=sources']
+    inputs: ['@group(sources)', 'project://client?group=sources', 'project://client?group=embedded']
     outputs: [dist/listenbox]
+    options:
+      cache: true
   build-release:
     deps: [client:prerequisites]
     script: |
