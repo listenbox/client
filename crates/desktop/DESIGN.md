@@ -314,7 +314,7 @@ Small corners stepped by size: 6 DIPs for every control, row and menu item and s
 
 ### Navigation (sidebar library)
 - Podcast rows: 30-DIP cover, 13/600 title, 12/400 status line. Hover is Hover Grey, selected is Selection Grey.
-- Status line: "N episodes" in Soft Graphite; "Syncing · 3 of 8" led by the periwinkle dot; "N not imported" in danger text; "Paused" and "Publishing to YouTube" in Faint Graphite.
+- Status line: "N episodes" in Soft Graphite; "Syncing · 3 of 8", then "Transcripts · 120 of 349" or "Chapters · 4 of 9" once the imports are in, led by the periwinkle dot; "Couldn't sync" and "N not imported" in danger text; "Paused", "Syncing in another app" and "Publishing to YouTube" in Faint Graphite.
 - Option + Up/Down (Alt elsewhere) moves through the visible podcasts.
 
 ### Team switcher menu
@@ -327,13 +327,13 @@ A ghost trigger with the team name and plan badge. The panel floats (280 DIPs wi
 Four equal labelled cells (Episodes, Format, Latest, Checked) between top and bottom Control Edge rules, with vertical hairlines between cells. Each cell is a 12/500 Faint Graphite label over a 16/600 tabular figure, padded 12 by 16; the first cell is flush with the content's edge.
 
 ### Sync sentence (signature)
-One 13/600 sentence of sync status with a 12/400 Faint Graphite detail under it and its action (Pause, Resume, Sync now) at the end, flat on the pane. While a sync runs, a 2-DIP periwinkle progress line on a well track spans the width beneath it; it slides when the total is not known yet. When idle, the sentence says what happens next, not when YouTube was last checked; the facts strip already says that.
+One 13/600 sentence of sync status with a 12/400 Faint Graphite detail under it and its action (Pause, Resume, Sync now) at the end, flat on the pane. While a sync runs, a 2-DIP periwinkle progress line on a well track spans the width beneath it; it slides when the total is not known yet. Once the imports are in, the detail and the line follow the episodes asked for their transcripts, then their chapters ("Adding transcripts · 120 of 349"), so a long pass never rests on a full line. When idle, the sentence says what happens next, not when YouTube was last checked; the facts strip already says that. A podcast another Listenbox app on this computer is syncing says so quietly; that is not a failure.
 
 ### Episode table (signature)
 A flat table under the Episodes heading: Title (growing), Released (128 DIPs), Duration (72, end-aligned, tabular), 16-DIP gaps, sentence-case 12/500 column headers above a Control Edge rule. Rows are 13/400 titles padded 10 vertically, ruled from the row above in the row-hairline grey. When more than one group exists, rows group under 12/500 Faint Graphite labels in this order: **In progress**, **Not imported**, **Imported**. A recording on its way shows its state in the Released column (Uploading · 63%, Preparing, Queued) in Soft Graphite; moving states lead with the periwinkle dot. The Not imported filter and Retry imports appear only while failed or skipped items exist.
 
 ### Notices
-An inline failure notice is a danger-tinted fill (7%) with 8-DIP corners and danger text, above the form it concerns. The quit notice is a centered, nonblocking floating sheet (12-DIP corners, 280 wide, Float shadow) that never dims the window.
+An inline failure notice is a danger-tinted fill (7%) with 8-DIP corners and danger text, above the form or podcast it concerns: a podcast's sync failure shows on that podcast's page only. The quit notice is a centered, nonblocking floating sheet (12-DIP corners, 280 wide, Float shadow) that never dims the window.
 
 ## Do's and Don'ts
 

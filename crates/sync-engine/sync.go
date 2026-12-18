@@ -313,6 +313,13 @@ func (api *API) deleteSyncEpisode(ctx context.Context, slug, episode, collection
 	}
 }
 
+// ErrSyncBusy is a sync another client on this computer, sharing its profile,
+// was already running for the show. That sync stands for this one, so it is
+// not a failure of the show.
+//
+//nolint:staticcheck // Preserve existing end-user guidance.
+var ErrSyncBusy = errors.New("Another client is already syncing this show on this computer")
+
 func lockSync(config Config, slug string) (*flock.Flock, error) {
 	if err := osCreateProfile(config.Directory); err != nil {
 		return nil, err
@@ -320,12 +327,13 @@ func lockSync(config Config, slug string) (*flock.Flock, error) {
 	lockKey := sha256.Sum256([]byte(config.APIOrigin + "\x00" + slug))
 	lock := flock.New(filepath.Join(config.Directory, fmt.Sprintf("sync-%x.lock", lockKey)))
 	ok, err := lock.TryLock()
-	if err != nil || !ok {
+	if err != nil {
 		lock.Close()
-		//nolint:staticcheck // Preserve existing end-user guidance.
-		return nil, errors.New(
-			"Another client is already syncing this show on this computer",
-		)
+		return nil, fmt.Errorf("lock the show's sync: %w", err)
+	}
+	if !ok {
+		lock.Close()
+		return nil, ErrSyncBusy
 	}
 	return lock, nil
 }

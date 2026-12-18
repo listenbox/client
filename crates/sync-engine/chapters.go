@@ -201,9 +201,10 @@ func (r *syncRun) addChapters(ctx context.Context, inventory p.SyncInventory) {
 		return
 	}
 	due := dueChapters(inventory, videos, checks, r.engine.clock.Now())
-	added, err := r.pacedPass(ctx, due, videos, chapterPass, func(episode p.SyncEpisode, id string) (bool, error) {
+	ask := func(episode p.SyncEpisode, id string) (bool, error) {
 		return r.addEpisodeChapters(ctx, episode, id, checks[episode.Id].failures)
-	})
+	}
+	added, err := r.pacedPass(ctx, ChapterPass(), due, videos, chapterPass, ask)
 	r.report.Chapters += added
 	r.report.ChapterErr = err
 }

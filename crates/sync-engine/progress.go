@@ -3,6 +3,7 @@ package syncengine
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -132,9 +133,25 @@ type ByteRange struct {
 	Start, End, Received int64
 	Complete             bool
 }
+
+// Pass is a show's sync asking YouTube about its imported episodes after
+// their media: Done of the Total episodes due. It can stop before Total, at
+// its time bound or a rate limit; the next sync asks about the rest.
+type Pass struct {
+	Kind        PassKind
+	Done, Total int
+}
+
+// PassKind is what a pass adds to the episodes it asks about.
+type PassKind struct{ value string }
+
+func TranscriptPass() PassKind { return PassKind{"transcripts"} }
+func ChapterPass() PassKind    { return PassKind{"chapters"} }
+
 type DownloadManager struct {
 	mu                        sync.Mutex
 	items                     map[string]Download
+	passes                    map[string]Pass
 	Changed                   func()
 	changed                   chan struct{}
 	adaptive                  networkLimits
@@ -149,6 +166,7 @@ func NewDownloadManager() *DownloadManager { return newDownloadManager(clockwork
 func newDownloadManager(clock clockwork.Clock) *DownloadManager {
 	return &DownloadManager{
 		items:     make(map[string]Download),
+		passes:    make(map[string]Pass),
 		changed:   make(chan struct{}),
 		adaptive:  newNetworkLimits(),
 		clock:     clock,
@@ -184,10 +202,34 @@ func (m *DownloadManager) Snapshot() []Download {
 
 func (m *DownloadManager) Clear() { m.mu.Lock(); m.items = make(map[string]Download); m.mu.Unlock() }
 
+// Passes is the pass each show's sync is running, by show.
+func (m *DownloadManager) Passes() map[string]Pass {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return maps.Clone(m.passes)
+}
+
 func (m *DownloadManager) Limits() (int, int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.adaptive.directions[0].limit, m.adaptive.directions[1].limit
+}
+
+// changePass applies change to show's running pass; a false return ends it.
+func (m *DownloadManager) changePass(show string, change func(*Pass) bool) {
+	m.mu.Lock()
+	pass := m.passes[show]
+	if change(&pass) {
+		m.passes[show] = pass
+	} else {
+		delete(m.passes, show)
+	}
+	m.signalLocked()
+	notify := m.Changed
+	m.mu.Unlock()
+	if notify != nil {
+		notify()
+	}
 }
 
 func (m *DownloadManager) signalLocked() { close(m.changed); m.changed = make(chan struct{}) }

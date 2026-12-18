@@ -214,7 +214,8 @@ func (w *Workspace) library(c *ui.Context) {
 }
 
 // libraryStatus is a podcast's line under its title: a periwinkle dot while
-// it syncs, red when recordings were not imported, quiet otherwise.
+// it syncs, red when its sync failed or recordings were not imported, quiet
+// otherwise.
 func (w *Workspace) libraryStatus(c *ui.Context, show p.Show) {
 	d := tokens(c)
 	counts := w.progress(show.Slug)
@@ -226,9 +227,15 @@ func (w *Workspace) libraryStatus(c *ui.Context, show p.Show) {
 		label, color = "Paused", d.fgFaint
 	case w.jobs[show.Slug] != nil:
 		label, active = "Syncing…", true
-		if counts.total > 0 {
+		if pass, running := w.passes[show.Slug]; running {
+			label = passProgress(pass, true)
+		} else if counts.total > 0 {
 			label = fmt.Sprintf("Syncing · %d of %d", counts.complete, counts.total)
 		}
+	case w.failures[show.Slug].text != "":
+		label, color = "Couldn't sync", d.dangerText
+	case w.busy[show.Slug]:
+		label, color = "Syncing in another app", d.fgFaint
 	case counts.failed > 0:
 		label, color = notImportedCount(counts.failed), d.dangerText
 	}
@@ -287,8 +294,14 @@ func (w *Workspace) content(c *ui.Context) {
 // contentBody is the content pane's page: a notice, then settings, the import
 // form, the selected podcast or the empty library.
 func (w *Workspace) contentBody(c *ui.Context) {
-	if w.errorText != "" && !w.settingsOpen {
-		w.notice(c)
+	switch show := w.show(); {
+	case w.settingsOpen:
+	case w.errorText != "":
+		w.notice(c, failure{w.errorText, w.upgradeURL, w.signInRequired}, func() { w.errorText = "" })
+	case show != nil && !w.importOpen && !w.creating && w.failures[show.Slug].text != "":
+		// A podcast's sync failure shows on that podcast's page only.
+		slug := show.Slug
+		w.notice(c, w.failures[slug], func() { delete(w.failures, slug) })
 	}
 	switch {
 	case w.settingsOpen:
@@ -303,7 +316,7 @@ func (w *Workspace) contentBody(c *ui.Context) {
 }
 
 // notice is a failure above what it concerns: a danger tint, never a card.
-func (w *Workspace) notice(c *ui.Context) {
+func (w *Workspace) notice(c *ui.Context, shown failure, dismiss func()) {
 	d := tokens(c)
 	ui.Row(c).
 		FillWidth().
@@ -314,15 +327,15 @@ func (w *Workspace) notice(c *ui.Context) {
 		AlignItems(ui.Center).
 		Margin(0, 0, d.xl, 0).
 		Children(func() {
-			typeBody.set(c, ui.Text(c, w.errorText)).Grow(1).MinWidth(0).TextColor(d.dangerText)
-			if w.upgradeURL != "" && button(c, "Upgrade plan").Clicked() {
-				c.OpenURL(w.upgradeURL)
+			typeBody.set(c, ui.Text(c, shown.text)).Grow(1).MinWidth(0).TextColor(d.dangerText)
+			if shown.upgradeURL != "" && button(c, "Upgrade plan").Clicked() {
+				c.OpenURL(shown.upgradeURL)
 			}
-			if w.signInRequired && button(c, "Open YouTube settings").Clicked() {
+			if shown.signIn && button(c, "Open YouTube settings").Clicked() {
 				w.openSettings()
 			}
 			if button(c, "Dismiss").Clicked() {
-				w.errorText = ""
+				dismiss()
 			}
 		})
 }
@@ -523,18 +536,42 @@ func (w *Workspace) syncStatus(c *ui.Context, show p.Show, counts syncCounts, sy
 			w.idleStatus(c, show)
 		}
 	})
-	// A finished sync leaves no queued or active media, so the line goes and
-	// the sentence stays. Byte totals grow as each episode is prepared, so
-	// only the item count is a stable base for overall progress.
-	if !show.HasActiveSubscription || s.PublishesToYouTube(show) {
-		return
+	if show.HasActiveSubscription && !s.PublishesToYouTube(show) {
+		w.syncProgress(c, show, counts, syncing)
 	}
+}
+
+// syncProgress is the line under the sync sentence. A finished sync leaves no
+// queued or active media, so the line goes and the sentence stays. Byte
+// totals grow as each episode is prepared, so only the item count is a stable
+// base for overall progress; once the imports are in, the running pass's
+// episodes are.
+func (w *Workspace) syncProgress(c *ui.Context, show p.Show, counts syncCounts, syncing bool) {
+	pass, passing := w.passes[show.Slug]
 	switch {
+	case syncing && passing:
+		progressLine(c, float64(pass.Done)/float64(pass.Total), passProgress(pass, false))
 	case counts.total > 0 && (syncing || counts.unfinished > 0):
 		progressLine(c, float64(counts.complete)/float64(counts.total), "Imported episode progress")
 	case syncing:
 		progressLine(c, -1, "Syncing with YouTube")
 	}
+}
+
+// passProgress is a running pass's line: what it adds to the episodes, named
+// alone in the compact library row, and how many it has asked YouTube about.
+func passProgress(pass s.Pass, compact bool) string {
+	adding := "Adding transcripts"
+	if compact {
+		adding = "Transcripts"
+	}
+	if pass.Kind == s.ChapterPass() {
+		adding = "Adding chapters"
+		if compact {
+			adding = "Chapters"
+		}
+	}
+	return fmt.Sprintf("%s · %d of %d", adding, pass.Done, pass.Total)
 }
 
 // syncSentence is the sync status's heading over its quieter detail.
@@ -569,7 +606,10 @@ func (w *Workspace) publishingStatus(c *ui.Context, show p.Show) {
 
 func (w *Workspace) syncingStatus(c *ui.Context, show p.Show, counts syncCounts) {
 	detail := ""
-	if counts.total > 0 {
+	if pass, running := w.passes[show.Slug]; running {
+		// Imports are done; the sync is asking YouTube about each episode.
+		detail = passProgress(pass, false)
+	} else if counts.total > 0 {
 		detail = fmt.Sprintf("%d of %d imported", counts.complete, counts.total)
 		if counts.bytes > 0 {
 			detail += " · " + s.TransferTotals(counts.sent, counts.bytes) + " sent"
@@ -582,14 +622,18 @@ func (w *Workspace) syncingStatus(c *ui.Context, show p.Show, counts syncCounts)
 }
 
 func (w *Workspace) idleStatus(c *ui.Context, show p.Show) {
-	heading, action := "Not synced yet", syncNowLabel
-	if w.paused[show.Slug] {
+	heading, detail, action := "Not synced yet", "", syncNowLabel
+	switch {
+	case w.paused[show.Slug]:
 		heading, action = "Paused for this session", "Resume"
-	} else if w.lastSynced(show) != nil {
+	case w.busy[show.Slug]:
+		heading = "Syncing in another Listenbox app"
+		detail = "Another Listenbox app on this computer is syncing this podcast. " +
+			"This one syncs it again within the hour."
+	case w.lastSynced(show) != nil:
 		// The facts above say when; this line says what happens next.
 		heading = "Syncs hourly while Listenbox is open"
 	}
-	detail := ""
 	if w.checking || w.loading {
 		detail = "Checking Listenbox…"
 	}

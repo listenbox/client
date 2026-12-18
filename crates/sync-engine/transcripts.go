@@ -273,9 +273,10 @@ func (r *syncRun) addTranscripts(ctx context.Context, inventory p.SyncInventory)
 		return
 	}
 	due := dueTranscripts(inventory, videos, checks, r.engine.clock.Now())
-	added, err := r.pacedPass(ctx, due, videos, transcriptPass, func(episode p.SyncEpisode, id string) (bool, error) {
+	ask := func(episode p.SyncEpisode, id string) (bool, error) {
 		return r.addTranscript(ctx, episode, id, checks[episode.Id].failures)
-	})
+	}
+	added, err := r.pacedPass(ctx, TranscriptPass(), due, videos, transcriptPass, ask)
 	r.report.Transcripts += added
 	r.report.TranscriptErr = err
 }
@@ -292,14 +293,24 @@ func (r *syncRun) presentOrder() map[string]int {
 // pacedPass asks YouTube about each due episode's video, in turns of this
 // computer's caption pace, for at most pass, and returns how many episodes
 // gained something. A rate limit stops it until the pause ends; other
-// failures are joined in its error.
+// failures are joined in its error. While it runs, the show's Pass of kind
+// counts the episodes asked.
 func (r *syncRun) pacedPass(
 	ctx context.Context,
+	kind PassKind,
 	due []p.SyncEpisode,
 	videos map[string]int,
 	pass time.Duration,
 	ask func(episode p.SyncEpisode, id string) (bool, error),
 ) (int, error) {
+	if len(due) == 0 {
+		return 0, nil
+	}
+	r.engine.Downloads.changePass(r.slug, func(running *Pass) bool {
+		*running = Pass{Kind: kind, Total: len(due)}
+		return true
+	})
+	defer r.engine.Downloads.changePass(r.slug, func(*Pass) bool { return false })
 	deadline := r.engine.clock.Now().Add(pass)
 	var group errgroup.Group
 	group.SetLimit(transcriptWorkers)
@@ -315,6 +326,7 @@ func (r *syncRun) pacedPass(
 		video := r.snapshot.Present[videos[episode.SourceUrl]]
 		group.Go(func() error {
 			added, err := ask(episode, video.ID)
+			r.engine.Downloads.changePass(r.slug, func(running *Pass) bool { running.Done++; return true })
 			if err != nil {
 				outcome.fail(ctx, fmt.Errorf("%s: %w", episode.SourceUrl, err))
 			}

@@ -51,23 +51,29 @@ type Workspace struct {
 	jobs                                                      map[string]context.CancelFunc
 	paused                                                    map[string]bool
 	reports                                                   map[string]s.Report
-	items                                                     []s.Download
-	artwork                                                   map[string]*ui.Bitmap
-	artworkPending                                            map[string]bool
-	artworkOrder                                              []string
-	artworkGeneration                                         uint64
-	errorText, upgradeURL                                     string
-	signInRequired                                            bool
-	importOpen, creating                                      bool
-	importSource, importTeam                                  string
-	importKind                                                p.ShowSourceKind
-	preparation                                               s.ImportEvent
-	importCancel                                              context.CancelFunc
-	settingsOpen, cookieBusy, cookieSaved                     bool
-	cookieInput, cookieError, cookieMessage                   string
-	cookieEditor                                              uint64
-	openURLs                                                  []string
-	terminated                                                bool
+	// failures is each podcast's last sync failure, shown on its own page;
+	// busy is each podcast whose sync found another client on this computer
+	// already syncing it; passes is each running sync's pass after imports.
+	failures                                map[string]failure
+	busy                                    map[string]bool
+	passes                                  map[string]s.Pass
+	items                                   []s.Download
+	artwork                                 map[string]*ui.Bitmap
+	artworkPending                          map[string]bool
+	artworkOrder                            []string
+	artworkGeneration                       uint64
+	errorText, upgradeURL                   string
+	signInRequired                          bool
+	importOpen, creating                    bool
+	importSource, importTeam                string
+	importKind                              p.ShowSourceKind
+	preparation                             s.ImportEvent
+	importCancel                            context.CancelFunc
+	settingsOpen, cookieBusy, cookieSaved   bool
+	cookieInput, cookieError, cookieMessage string
+	cookieEditor                            uint64
+	openURLs                                []string
+	terminated                              bool
 }
 
 const (
@@ -81,7 +87,8 @@ func newWorkspace(client *s.Client, post func(func()), quit func()) *Workspace {
 	w := &Workspace{
 		client: client, reporter: newErrorReporter(client), post: post, quit: quit, sidebarWidth: initialSidebarWidth,
 		jobs: make(map[string]context.CancelFunc), paused: make(map[string]bool),
-		reports: make(map[string]s.Report),
+		reports:  make(map[string]s.Report),
+		failures: make(map[string]failure), busy: make(map[string]bool),
 		artwork: make(map[string]*ui.Bitmap), artworkPending: make(map[string]bool),
 		importKind: p.ShowSourceKindAudio,
 	}
@@ -178,6 +185,7 @@ func (w *Workspace) start() {
 						pending.Store(false)
 						if generation == w.generation && !w.stopping {
 							w.items = w.client.Engine.Downloads.Snapshot()
+							w.passes = w.client.Engine.Downloads.Passes()
 						}
 					})
 				}
@@ -202,15 +210,43 @@ func (w *Workspace) showError(err error, team string) {
 		w.errorText = "Your session has expired. Sign in to continue."
 		return
 	}
-	w.errorText, w.upgradeURL = err.Error(), ""
-	w.signInRequired = errors.Is(err, s.ErrSignInRequired)
+	shown := w.explain(err, team)
+	w.errorText, w.upgradeURL, w.signInRequired = shown.text, shown.upgradeURL, shown.signIn
+}
+
+// failure is what a notice says went wrong, with the remedy it offers.
+type failure struct {
+	text, upgradeURL string
+	signIn           bool
+}
+
+// explain is the notice for err, from a podcast of team when team is set.
+func (w *Workspace) explain(err error, team string) failure {
+	shown := failure{text: err.Error(), signIn: errors.Is(err, s.ErrSignInRequired)}
 	var response *s.HTTPError
 	if errors.As(err, &response) && response.Status == http.StatusPaymentRequired && team != "" {
-		w.upgradeURL, _ = w.client.Config.UpgradeURL(team)
+		shown.upgradeURL, _ = w.client.Config.UpgradeURL(team)
 		if w.importKind == p.ShowSourceKindVideo &&
 			(w.importOpen || strings.Contains(strings.ToLower(response.Message), "video")) {
-			w.upgradeURL += "?family=video_hd"
+			shown.upgradeURL += "?family=video_hd"
 		}
+	}
+	return shown
+}
+
+// syncFinished keeps how slug's sync ended for the podcast's own page: its
+// failure, or that another client on this computer was already syncing it,
+// which is no failure. Only an expired session concerns the whole app.
+func (w *Workspace) syncFinished(slug string, err error, team string) {
+	switch {
+	case err == nil || errors.Is(err, context.Canceled):
+	case errors.Is(err, s.ErrSyncBusy):
+		w.busy[slug] = true
+	case errors.Is(err, s.ErrAuthentication):
+		w.showError(err, team)
+	default:
+		w.reporter.shown(err)
+		w.failures[slug] = w.explain(err, team)
 	}
 }
 
@@ -373,6 +409,7 @@ func (w *Workspace) stop(logout bool) {
 			w.episodes, w.items = nil, nil
 			w.jobs, w.paused = make(map[string]context.CancelFunc), make(map[string]bool)
 			w.reports = make(map[string]s.Report)
+			w.failures, w.busy, w.passes = make(map[string]failure), make(map[string]bool), nil
 			w.settingsOpen, w.importOpen, w.creating, w.cookieBusy = false, false, false, false
 			w.clearArtwork()
 			w.showError(err, "")
@@ -558,12 +595,15 @@ func (w *Workspace) sync(slug string) {
 	ctx, cancel := context.WithCancel(w.ctx)
 	w.jobs[slug] = cancel
 	w.paused[slug] = false
+	delete(w.failures, slug)
+	delete(w.busy, slug)
 	w.launch(func(context.Context) func() {
 		report, err := w.client.Sync(ctx, slug)
 		return func() {
 			delete(w.jobs, slug)
 			w.items = w.client.Engine.Downloads.Snapshot()
-			w.showError(err, team)
+			w.passes = w.client.Engine.Downloads.Passes()
+			w.syncFinished(slug, err, team)
 			if err == nil {
 				w.reports[slug] = report
 			}

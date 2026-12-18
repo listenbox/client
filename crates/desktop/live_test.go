@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/gofrs/flock"
@@ -46,6 +47,8 @@ func TestMain(m *testing.M) {
 		"live_import_payment_required":       "TestLiveImportPaymentRequired",
 		"live_channel_scope":                 "TestLiveChannelScope",
 		"live_error_reports":                 "TestLiveErrorReports",
+		"live_sync_busy":                     "TestLiveSyncBusy",
+		"live_sync_passes":                   "TestLiveSyncPasses",
 	}
 	if len(os.Args) > 1 {
 		if name, ok := aliases[os.Args[1]]; ok {
@@ -242,6 +245,58 @@ func TestLiveUploadProgress(t *testing.T) {
 	})
 	if !h.screen.HasText(h.w.episodes[0].Title) {
 		t.Fatal("resumed upload did not appear in the episode list")
+	}
+}
+
+// A podcast another client on this computer is syncing has not failed: its
+// page says another app has it, with no notice, and a later sync goes ahead.
+func TestLiveSyncBusy(t *testing.T) {
+	t.Parallel()
+	h, scenario := liveDesktop(t, false)
+	h.w.selectShow(scenario.Slug)
+	other := s.NewClient(h.w.client.Config)
+	t.Cleanup(func() { _ = other.Close() })
+	synced := make(chan error, 1)
+	go func() { _, err := other.Sync(t.Context(), scenario.Slug); synced <- err }()
+	h.control(scenario, "upload-body")
+	h.w.sync(scenario.Slug)
+	h.wait(func() bool { return len(h.w.jobs) == 0 })
+	if !h.w.busy[scenario.Slug] || len(h.w.failures) != 0 || h.w.errorText != "" {
+		t.Fatalf("busy=%v failures=%v error=%q", h.w.busy, h.w.failures, h.w.errorText)
+	}
+	if !h.screen.HasText("Syncing in another Listenbox app") || h.screen.HasText("Dismiss") {
+		t.Fatalf("busy podcast page: %q", h.screen.Texts())
+	}
+	h.control(scenario, "resume-paused")
+	select {
+	case err := <-synced:
+		desktopNoError(t, err)
+	case <-time.After(stageGuard):
+		t.Fatal("the other client's sync did not finish")
+	}
+	h.click(syncNowLabel)
+	h.wait(func() bool { return len(h.w.jobs) == 0 })
+	if h.w.busy[scenario.Slug] || len(h.w.failures) != 0 || h.w.errorText != "" {
+		t.Fatalf("after the other client: busy=%v failures=%v error=%q", h.w.busy, h.w.failures, h.w.errorText)
+	}
+}
+
+// Once its imports are in, a sync asks YouTube about each episode for its
+// transcript: the podcast says so and counts them, instead of resting on its
+// finished imports.
+func TestLiveSyncPasses(t *testing.T) {
+	t.Parallel()
+	h, scenario := liveDesktop(t, false)
+	h.w.selectShow(scenario.Slug)
+	h.w.sync(scenario.Slug)
+	h.wait(func() bool { return h.w.passes[scenario.Slug].Kind == s.TranscriptPass() })
+	if _, shown := h.screen.Find("Adding transcripts · 0 of 1"); !shown {
+		t.Fatalf("transcript pass: %q", h.screen.Texts())
+	}
+	h.control(scenario, "release-captions")
+	h.wait(func() bool { return len(h.w.jobs) == 0 })
+	if len(h.w.passes) != 0 || h.screen.HasText("Adding ") || len(h.w.failures) != 0 {
+		t.Fatalf("finished sync: passes=%v failures=%v texts=%q", h.w.passes, h.w.failures, h.screen.Texts())
 	}
 }
 
@@ -729,15 +784,15 @@ func TestLiveImportPaymentRequired(t *testing.T) {
 // not reported again. Shutting the reporter down sends what waits at once.
 func TestLiveErrorReports(t *testing.T) {
 	t.Parallel()
-	config, _ := desktopScenarioConfig(t)
+	config, scenario := desktopScenarioConfig(t)
 	if config.KaputOrigin == "" {
 		t.Fatal("the scenario names no kaput server")
 	}
 	h := desktopTest(t, config, true)
-	h.wait(func() bool { return h.w.errorText != "" && len(h.w.jobs) == 0 })
+	h.wait(func() bool { return h.w.failures[scenario.Slug].text != "" && len(h.w.jobs) == 0 })
 	items := h.w.client.Engine.Downloads.Snapshot()
 	if len(items) != 1 || items[0].Phase != s.Failed() {
-		t.Fatalf("refused media did not fail its transfer: %+v (%s)", items, h.w.errorText)
+		t.Fatalf("refused media did not fail its transfer: %+v (%s)", items, h.w.failures[scenario.Slug].text)
 	}
 	h.w.reporter.shutdown()
 }
