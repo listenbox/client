@@ -1022,16 +1022,16 @@ func newVideoDecoder(source *a.Stream) (*a.CodecContext, error) {
 }
 
 type videoPreparation struct {
-	directory, language, videoPath, preparedAudio      string
-	source                                             *a.Stream
-	decoder                                            *a.CodecContext
-	width, height, ceiling                             int
-	rate                                               a.Rational
-	fps, duration                                      float64
-	heights                                            []int
-	audioPlaylist, seekRoot, seekPlaylist string
-	playlists, variants                                []string
-	encoders                                           []*videoEncoder
+	directory, language, videoPath, preparedAudio string
+	source                                        *a.Stream
+	decoder                                       *a.CodecContext
+	width, height, ceiling                        int
+	rate                                          a.Rational
+	fps, duration                                 float64
+	heights                                       []int
+	audioPlaylist, seekRoot, seekPlaylist         string
+	playlists, variants                           []string
+	encoders                                      []*videoEncoder
 }
 
 func newVideoPreparation(
