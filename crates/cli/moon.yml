@@ -13,6 +13,8 @@ tasks:
     options:
       cache: false
       runInCI: false
+      # Arguments after -- reach the CLI as they are, quotes and all.
+      shell: false
   build:
     deps: [client:prerequisites]
     script: mise -C ../.. exec -- go build -buildvcs=false -o crates/cli/dist/listenbox ./crates/cli
