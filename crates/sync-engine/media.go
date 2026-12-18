@@ -1278,20 +1278,32 @@ func (p *videoPreparation) finish() (int64, error) {
 	if err := p.writeMaster(); err != nil {
 		return 0, err
 	}
+	// p.playlists is audio, the normal variants, then the seek playlist.
 	_, _, audioDuration, err := playlistBandwidth(p.audioPlaylist)
 	if err != nil {
 		return 0, err
 	}
+	// The API measures an episode as its HLS timeline: the shorter of its audio
+	// and its longest normal video rendition, rounded up to a second. Encoding
+	// rounds a video's frame count up, so at a fractional frame rate that
+	// timeline can end past the source's own duration; reserve what was made.
+	videoDuration := 0.0
+	for _, playlist := range p.playlists[1 : len(p.playlists)-1] {
+		_, _, duration, err := playlistBandwidth(playlist)
+		if err != nil {
+			return 0, err
+		}
+		videoDuration = max(videoDuration, duration)
+	}
 	// Measurement reads the single-file payloads; the published normal
 	// renditions are separate init and segment objects.
 	// Trick-play stays one byte-range file: it is small and I-frame-only.
-	// p.playlists is audio, the normal variants, then the seek playlist.
 	for _, playlist := range p.playlists[:len(p.playlists)-1] {
 		if err := splitHLSSingleFile(playlist); err != nil {
 			return 0, err
 		}
 	}
-	return int64(math.Ceil(math.Min(audioDuration, p.duration))), nil
+	return int64(math.Ceil(math.Min(audioDuration, videoDuration))), nil
 }
 
 func (p *videoPreparation) markSeekPlaylist() error {
