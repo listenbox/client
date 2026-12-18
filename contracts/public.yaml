@@ -1091,10 +1091,10 @@ paths:
         "401":
           description: Missing or invalid token.
         "403":
-          description: The API key is missing episode:delete or its creator is not a team
-            owner.
+          description: The API key is missing episode:delete or its creator does not own
+            the episode's team.
         "404":
-          description: Episode not found for the API key team.
+          description: No team the API key's creator belongs to has this episode.
   /s/episode-deletions/{episode_deletion_run_id}/events:
     get:
       operationId: episodeDeletionEvents
