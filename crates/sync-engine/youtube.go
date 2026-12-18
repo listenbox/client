@@ -125,6 +125,14 @@ var errShortsOnly = errors.New(
 		"every upload, or its /videos URL to leave out Shorts.",
 )
 
+// errPackageRefused marks a prepared package the API measured and refused.
+// Resending it would be refused again, so it is forgotten and prepared anew.
+//
+//nolint:revive,staticcheck // End-user guidance.
+var errPackageRefused = errors.New(
+	"Listenbox couldn't accept this episode's prepared files. The next sync prepares them again.",
+)
+
 // splitChannelTab separates a channel path from the tab it names.
 func splitChannelTab(path string) (string, string) {
 	for _, tab := range []string{videosTab, shortsTab, homeTab} {
@@ -352,6 +360,10 @@ func (e *Engine) importVideo(
 		)
 	}
 	if err := transfer.upload(ctx, manifest); err != nil {
+		if errors.Is(err, errPackageRefused) {
+			// The next sync prepares the episode again rather than resend it.
+			return "", errors.Join(err, journal.Forget(ctx, api.Config.APIOrigin, show, video.URL()))
+		}
 		return "", err
 	}
 	if err := journal.Forget(ctx, api.Config.APIOrigin, show, video.URL()); err != nil {
@@ -1306,13 +1318,15 @@ func collectionImportURL(u *url.URL, channel string) bool {
 
 func (api *API) completePackage(ctx context.Context, sessionID string) error {
 	var completedSession p.EpisodePackage
-	if err := api.JSON(
-		ctx,
-		"POST",
-		"/s/episode-packages/"+sessionID+"/complete",
-		nil,
-		&completedSession,
-	); err != nil {
+	err := api.JSON(ctx, "POST", "/s/episode-packages/"+sessionID+"/complete", nil, &completedSession)
+	if failure, ok := errors.AsType[*HTTPError](err); ok && failure.Status == http.StatusBadRequest {
+		// The API measured the package and refused it, and it would refuse it
+		// again: release its reservation so a package prepared afresh can
+		// take its place.
+		cancelErr := api.JSON(ctx, "DELETE", "/s/episode-packages/"+sessionID, nil, nil)
+		return errors.Join(errPackageRefused, err, cancelErr)
+	}
+	if err != nil {
 		return err
 	}
 	if completedSession.Status != completedStatus {
