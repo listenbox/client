@@ -39,6 +39,7 @@ type episodeResume struct {
 }
 
 const (
+	finalizingStatus      = "finalizing"
 	maximumMultipartParts = 10000
 	percentScale          = 100
 	processingStatus      = "processing"

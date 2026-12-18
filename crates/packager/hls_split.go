@@ -1,4 +1,4 @@
-package syncengine
+package packager
 
 import (
 	"errors"
@@ -11,11 +11,11 @@ import (
 	"strings"
 )
 
-// hlsInitName and hlsSegmentName are the API's storage contract for a normal
+// InitName and hlsSegmentName are the API's storage contract for a normal
 // (non trick-play) rendition: its playlist maps init.mp4 and lists
 // <ordinal>.m4s in playlist order, so every object stays far below CDN cache
 // limits and needs no per-object manifest row.
-const hlsInitName = "init.mp4"
+const InitName = "init.mp4"
 
 func hlsSegmentName(ordinal int) string { return strconv.Itoa(ordinal) + ".m4s" }
 
@@ -57,7 +57,7 @@ func splitHLSSingleFile(playlistPath string) error {
 	}
 	output := []byte(strings.Join(playlist.output, "\n") + "\n")
 	// #nosec G703 -- These package files are generated inside the owned media directory.
-	if err := os.WriteFile(playlistPath, output, privateFileMode); err != nil {
+	if err := os.WriteFile(playlistPath, output, fileMode); err != nil {
 		return err
 	}
 	return os.Remove(payload)
@@ -81,7 +81,7 @@ func writeHLSParts(payload string, playlist *hlsSingleFile) error {
 		return fmt.Errorf("HLS playlist %q ranges do not cover its payload", playlist.path)
 	}
 	directory := filepath.Dir(payload)
-	if err := writeHLSPart(source, filepath.Join(directory, hlsInitName), playlist.init); err != nil {
+	if err := writeHLSPart(source, filepath.Join(directory, InitName), playlist.init); err != nil {
 		return err
 	}
 	for ordinal, segment := range playlist.segments {
@@ -122,7 +122,7 @@ func (p *hlsSingleFile) complete() error {
 	if p.payload == "" || len(p.segments) == 0 || p.pending.offset >= 0 {
 		return fmt.Errorf("HLS playlist %q has no complete media segments", p.path)
 	}
-	if p.payload == hlsInitName || strings.HasSuffix(p.payload, ".m4s") {
+	if p.payload == InitName || strings.HasSuffix(p.payload, ".m4s") {
 		return fmt.Errorf("HLS single-file payload %q collides with split names", p.payload)
 	}
 	return nil
@@ -149,7 +149,7 @@ func (p *hlsSingleFile) mapLine(line string) error {
 		return fmt.Errorf("HLS playlist %q has an invalid initialization range", p.path)
 	}
 	p.init = hlsRange{offset: 0, length: length}
-	p.output = append(p.output, fmt.Sprintf("#EXT-X-MAP:URI=%q", hlsInitName))
+	p.output = append(p.output, fmt.Sprintf("#EXT-X-MAP:URI=%q", InitName))
 	return nil
 }
 
@@ -190,7 +190,7 @@ func (p *hlsSingleFile) segmentLine(uri string) error {
 
 func writeHLSPart(source *os.File, destination string, part hlsRange) error {
 	// #nosec G304 -- caller owns the generated package directory.
-	file, err := os.OpenFile(destination, os.O_WRONLY|os.O_CREATE|os.O_EXCL, privateFileMode)
+	file, err := os.OpenFile(destination, os.O_WRONLY|os.O_CREATE|os.O_EXCL, fileMode)
 	if err != nil {
 		return err
 	}

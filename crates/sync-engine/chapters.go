@@ -34,9 +34,8 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
-	a "github.com/asticode/go-astiav"
+	"github.com/listenbox/client/crates/packager"
 	p "github.com/listenbox/client/crates/sync-engine/publicapi"
 	"github.com/listenbox/client/crates/youtubei"
 )
@@ -50,8 +49,6 @@ const (
 	maximumChapterTitle  = 500
 	maximumChapterStart  = math.MaxInt32
 	chapterTitleFallback = "Chapter %d"
-	// bakedChapterTitleBytes is as much of a title as Nero's chpl box keeps.
-	bakedChapterTitleBytes = 255
 	// chapterPass bounds how long one sync fills in chapters; the rest waits
 	// for the next sync.
 	chapterPass = 10 * time.Minute
@@ -265,64 +262,15 @@ func (r *syncRun) addEpisodeChapters(
 	return true, r.journal.chaptersChecked(ctx, r.origin, episode.Id, time.Time{}, 0)
 }
 
-// MediaChapter is a chapter to bake into prepared media.
-type MediaChapter struct {
-	Start time.Duration
-	Title string
-}
-
 // mediaChapters are the chapters to bake into prepared media.
-func mediaChapters(chapters []p.EpisodeChapter) []MediaChapter {
-	baked := make([]MediaChapter, 0, len(chapters))
+func mediaChapters(chapters []p.EpisodeChapter) []packager.Chapter {
+	baked := make([]packager.Chapter, 0, len(chapters))
 	for _, chapter := range chapters {
-		baked = append(baked, MediaChapter{
+		baked = append(baked, packager.Chapter{
 			Start: time.Duration(chapter.StartMilliseconds) * time.Millisecond, Title: chapter.Title,
 		})
 	}
 	return baked
-}
-
-// addMediaChapters marks chapters on an MP4 output before its header: the
-// muxer writes them as a QuickTime chapter track and a chpl box. Each ends
-// where the next starts, the last where the media does; ones starting past
-// its end are left out.
-func addMediaChapters(out *mediaOutput, chapters []MediaChapter, duration time.Duration) error {
-	chapters = slices.DeleteFunc(slices.Clone(chapters), func(chapter MediaChapter) bool {
-		return chapter.Start < 0 || duration > 0 && chapter.Start >= duration
-	})
-	for index, chapter := range chapters {
-		end := duration
-		if index+1 < len(chapters) {
-			end = chapters[index+1].Start
-		}
-		end = max(end, chapter.Start+time.Millisecond)
-		marked, err := out.format.NewChapter()
-		if err != nil {
-			return err
-		}
-		marked.SetID(int64(index + 1))
-		marked.SetTimeBase(a.NewRational(1, int(time.Second/time.Millisecond)))
-		marked.SetStart(chapter.Start.Milliseconds())
-		marked.SetEnd(end.Milliseconds())
-		metadata := a.NewDictionary()
-		if err := metadata.Set("title", bakedChapterTitle(chapter.Title), 0); err != nil {
-			metadata.Free()
-			return err
-		}
-		// The format context owns and frees its chapters' metadata.
-		marked.SetMetadata(metadata)
-	}
-	return nil
-}
-
-// bakedChapterTitle is as much of a title as every MP4 chapter box keeps,
-// whole characters only.
-func bakedChapterTitle(title string) string {
-	for len(title) > bakedChapterTitleBytes {
-		_, size := utf8.DecodeLastRuneInString(title)
-		title = title[:len(title)-size]
-	}
-	return title
 }
 
 // chapterChecks are the origin's episodes this computer has asked chapters

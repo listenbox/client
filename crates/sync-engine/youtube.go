@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"net/url"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/gosimple/slug"
+	"github.com/listenbox/client/crates/packager"
 	p "github.com/listenbox/client/crates/sync-engine/publicapi"
 	"github.com/listenbox/client/crates/youtubei"
 	"golang.org/x/sync/errgroup"
@@ -426,7 +428,7 @@ func packageInventory(root string, audio bool) ([]p.PreparedMediaObject, error) 
 			return err
 		}
 		name = filepath.ToSlash(name)
-		if name != preparedAudioName && (audio || !strings.HasPrefix(name, "hls/")) {
+		if name != packager.AudioName && (audio || !strings.HasPrefix(name, "hls/")) {
 			return nil
 		}
 		if packageSegmentName(name) {
@@ -465,7 +467,7 @@ func packageSegmentName(name string) bool {
 		ordinal, err := strconv.Atoi(digits)
 		numbered = err == nil && ordinal >= 0 && len(digits) <= 9 && strconv.Itoa(ordinal) == digits
 	}
-	return file == hlsInitName || numbered
+	return file == packager.InitName || numbered
 }
 
 // packageSegments lists the prepared segment objects in a stable order.
@@ -799,7 +801,7 @@ func (t *videoImport) prepare(ctx context.Context) (*p.CreateEpisodePackage, str
 
 func (t *videoImport) download(ctx context.Context) (*Media, string, error) {
 	for _, name := range []string{
-		preparedAudioName, "video.mp4", "hls", preparedTranscriptName, preparedChaptersName,
+		packager.AudioName, "video.mp4", "hls", preparedTranscriptName, preparedChaptersName,
 	} {
 		if err := os.RemoveAll(filepath.Join(t.directory, name)); err != nil {
 			return nil, "", err
@@ -841,7 +843,7 @@ func (t *videoImport) downloadMedia(ctx context.Context, media *Media) error {
 			err = t.api.download(
 				ctx,
 				*stream,
-				filepath.Join(t.directory, "source-audio"),
+				filepath.Join(t.directory, packager.SourceAudioName),
 				t.engine.Downloads,
 				t.id,
 				t.journal,
@@ -851,7 +853,7 @@ func (t *videoImport) downloadMedia(ctx context.Context, media *Media) error {
 			err = t.api.download(
 				ctx,
 				media.Video,
-				filepath.Join(t.directory, "source-video"),
+				filepath.Join(t.directory, packager.SourceVideoName),
 				t.engine.Downloads,
 				t.id,
 				t.journal,
@@ -862,7 +864,7 @@ func (t *videoImport) downloadMedia(ctx context.Context, media *Media) error {
 				err = t.api.download(
 					ctx,
 					*media.Audio,
-					filepath.Join(t.directory, "source-audio"),
+					filepath.Join(t.directory, packager.SourceAudioName),
 					t.engine.Downloads,
 					t.id,
 					t.journal,
@@ -885,7 +887,15 @@ func (t *videoImport) downloadMedia(ctx context.Context, media *Media) error {
 	return err
 }
 
-func (t *videoImport) prepareMedia(ctx context.Context, media *Media, chapters []MediaChapter) (int64, error) {
+// preparationDiagnostics shows how media was prepared, except in releases.
+func preparationDiagnostics() io.Writer {
+	if Production == "1" {
+		return nil
+	}
+	return os.Stderr
+}
+
+func (t *videoImport) prepareMedia(ctx context.Context, media *Media, chapters []packager.Chapter) (int64, error) {
 	release, err := t.engine.Downloads.acquireStage(ctx, t.id, PrepareStage())
 	if err != nil {
 		return 0, err
@@ -904,17 +914,26 @@ func (t *videoImport) prepareMedia(ctx context.Context, media *Media, chapters [
 	}
 	var duration int64
 	if t.audio {
-		err = PrepareAudio(
+		err = packager.PrepareAudio(
 			ctx,
-			filepath.Join(t.directory, "source-audio"),
-			filepath.Join(t.directory, preparedAudioName),
+			filepath.Join(t.directory, packager.SourceAudioName),
+			filepath.Join(t.directory, packager.AudioName),
 			chapters,
+			preparationDiagnostics(),
 		)
 		if err == nil {
-			duration, err = MediaDuration(filepath.Join(t.directory, preparedAudioName))
+			duration, err = packager.MediaDuration(filepath.Join(t.directory, packager.AudioName))
 		}
 	} else {
-		duration, err = PrepareVideo(ctx, t.directory, media.Audio != nil, t.maxHeight, t.language, chapters)
+		duration, err = packager.PrepareVideo(
+			ctx,
+			t.directory,
+			media.Audio != nil,
+			t.maxHeight,
+			t.language,
+			chapters,
+			preparationDiagnostics(),
+		)
 	}
 	if Production != "1" {
 		result := "success"
@@ -1150,7 +1169,7 @@ func packageContentType(name string) string {
 	contentType := mp4ContentType
 	if strings.HasSuffix(name, ".m3u8") {
 		contentType = "application/vnd.apple.mpegurl"
-	} else if name == preparedAudioName || strings.HasPrefix(name, "hls/audio/") {
+	} else if name == packager.AudioName || strings.HasPrefix(name, "hls/audio/") {
 		contentType = "audio/mp4"
 	}
 	return contentType

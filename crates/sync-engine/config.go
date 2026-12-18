@@ -55,8 +55,6 @@ const (
 	youtubeWebHost    = "www.youtube.com"
 	mp4ContentType    = "video/mp4"
 	completedStatus   = "completed"
-	preparedAudioName = "audio.m4a"
-	faststartFlag     = "+faststart"
 )
 
 func LoadConfig(explicit string) (Config, error) {
@@ -187,7 +185,6 @@ func (c Config) UpgradeURL(team string) (string, error) {
 
 var (
 	slugPattern     = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
-	languagePattern = regexp.MustCompile(`^[a-z]{2}(-[A-Z]{2})?$`)
 	idSuffix        = regexp.MustCompile(`^[0-9a-f]{16}$`)
 )
 
@@ -210,13 +207,6 @@ func Slug(value string) (string, error) {
 	return value, nil
 }
 
-func Language(value string) (string, error) {
-	value = strings.TrimSpace(value)
-	if !languagePattern.MatchString(value) {
-		return "", fmt.Errorf("language %q must use a code such as en or en-US", value)
-	}
-	return value, nil
-}
 
 func ValidID(value, prefix string) bool {
 	return strings.HasPrefix(value, prefix) &&

@@ -1,4 +1,4 @@
-package syncengine
+package packager
 
 import (
 	"context"
@@ -52,8 +52,16 @@ const (
 )
 
 const (
-	finalizingStatus = "finalizing"
-	movflagsOption   = "movflags"
+	// AudioName is the progressive audio file beside hls/.
+	AudioName = "audio.m4a"
+	// SourceVideoName and SourceAudioName are the inputs PrepareVideo reads
+	// from its directory.
+	SourceVideoName = "source-video"
+	SourceAudioName = "source-audio"
+	movflagsOption  = "movflags"
+	faststartFlag   = "+faststart"
+	directoryMode   = 0o700
+	fileMode        = 0o600
 )
 
 func openMedia(path string) (*a.FormatContext, error) {
@@ -185,7 +193,14 @@ func copyPackets(
 }
 func waitingMedia(err error) bool { return errors.Is(err, a.ErrEof) || errors.Is(err, a.ErrEagain) }
 
-func PrepareAudio(ctx context.Context, inputPath, outputPath string, chapters []MediaChapter) (err error) {
+// PrepareAudio writes audio.m4a from a media file's audio: copied when it is
+// AAC, else encoded. diagnostics, when not nil, gets one line on which.
+func PrepareAudio(
+	ctx context.Context,
+	inputPath, outputPath string,
+	chapters []Chapter,
+	diagnostics io.Writer,
+) (err error) {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -212,10 +227,10 @@ func PrepareAudio(ctx context.Context, inputPath, outputPath string, chapters []
 		return err
 	}
 	defer out.close()
-	if err := addMediaChapters(out, chapters, time.Duration(input.Duration())*time.Microsecond); err != nil {
+	if err := addChapters(out, chapters, time.Duration(input.Duration())*time.Microsecond); err != nil {
 		return err
 	}
-	if err := writePreparedAudio(ctx, input, source, out, outputPath); err != nil {
+	if err := writePreparedAudio(ctx, input, source, out, outputPath, diagnostics); err != nil {
 		return err
 	}
 	fast, err := FastStart(outputPath)
@@ -358,7 +373,7 @@ func packageTrack(
 	kind a.MediaType,
 ) (string, error) {
 	root := filepath.Join(directory, "hls", name)
-	if err := os.MkdirAll(root, profileDirectoryMode); err != nil {
+	if err := os.MkdirAll(root, directoryMode); err != nil {
 		return "", err
 	}
 	path := filepath.Join(root, "index.m3u8")
@@ -590,7 +605,8 @@ func PrepareVideo(
 	separateAudio bool,
 	maxHeight int,
 	language string,
-	chapters []MediaChapter,
+	chapters []Chapter,
+	diagnostics io.Writer,
 ) (int64, error) {
 	if maxHeight < 2 || maxHeight > 2160 {
 		return 0, fmt.Errorf("invalid video delivery ceiling %d", maxHeight)
@@ -599,13 +615,13 @@ func PrepareVideo(
 		return 0, err
 	}
 	a.SetLogLevel(a.LogLevelError)
-	videoPath := filepath.Join(directory, "source-video")
+	videoPath := filepath.Join(directory, SourceVideoName)
 	audioPath := videoPath
 	if separateAudio {
-		audioPath = filepath.Join(directory, "source-audio")
+		audioPath = filepath.Join(directory, SourceAudioName)
 	}
-	preparedAudio := filepath.Join(directory, preparedAudioName)
-	if err := PrepareAudio(ctx, audioPath, preparedAudio, chapters); err != nil {
+	preparedAudio := filepath.Join(directory, AudioName)
+	if err := PrepareAudio(ctx, audioPath, preparedAudio, chapters, diagnostics); err != nil {
 		return 0, err
 	}
 	input, err := openMedia(videoPath)
@@ -692,7 +708,7 @@ func harmonizeTargetDurations(paths []string) error {
 		if err := os.WriteFile(
 			path,
 			[]byte(strings.Join(lines, "\n")),
-			privateFileMode,
+			fileMode,
 		); err != nil {
 			return err
 		}
@@ -1082,11 +1098,8 @@ func newVideoPreparation(
 		decoder:   decoder,
 		directory: directory,
 		language:  language,
-		videoPath: filepath.Join(
-			directory,
-			"source-video",
-		),
-		preparedAudio: filepath.Join(directory, preparedAudioName),
+		videoPath: filepath.Join(directory, SourceVideoName),
+		preparedAudio: filepath.Join(directory, AudioName),
 		width:         width,
 		height:        height,
 		rate:          rate,
@@ -1123,7 +1136,7 @@ func (p *videoPreparation) createRenditions(ctx context.Context) error {
 			name = "video"
 		}
 		root := filepath.Join(p.directory, "hls", name)
-		if err := os.MkdirAll(root, profileDirectoryMode); err != nil {
+		if err := os.MkdirAll(root, directoryMode); err != nil {
 			return err
 		}
 		playlist := filepath.Join(root, "index.m3u8")
@@ -1164,7 +1177,7 @@ func (p *videoPreparation) createRenditions(ctx context.Context) error {
 
 func (p *videoPreparation) createSeek() error {
 	p.seekRoot = filepath.Join(p.directory, "hls", "seek")
-	if err := os.MkdirAll(p.seekRoot, profileDirectoryMode); err != nil {
+	if err := os.MkdirAll(p.seekRoot, directoryMode); err != nil {
 		return err
 	}
 	p.seekPlaylist = filepath.Join(p.seekRoot, "index.m3u8")
@@ -1332,7 +1345,7 @@ func (p *videoPreparation) markSeekPlaylist() error {
 				1,
 			),
 		),
-		privateFileMode,
+		fileMode,
 	); err != nil {
 		return err
 	}
@@ -1390,7 +1403,7 @@ func (p *videoPreparation) writeMaster() error {
 	if err := os.WriteFile(
 		filepath.Join(p.directory, "hls", "master.m3u8"),
 		[]byte(master.String()),
-		privateFileMode,
+		fileMode,
 	); err != nil {
 		return err
 	}
@@ -1466,14 +1479,15 @@ func writePreparedAudio(
 	source *a.Stream,
 	out *mediaOutput,
 	outputPath string,
+	diagnostics io.Writer,
 ) error {
 	mode := "copy"
 	if source.CodecParameters().CodecID() != a.CodecIDAac {
 		mode = "transcode"
 	}
-	if Production != "1" {
+	if diagnostics != nil {
 		fmt.Fprintf(
-			os.Stderr,
+			diagnostics,
 			"FFmpeg audio mode=%s input_codec=%s output_codec=AAC output=%q\n",
 			mode,
 			strings.ToUpper(source.CodecParameters().CodecID().String()),
