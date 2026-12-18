@@ -13,6 +13,5 @@ tasks:
     deps: [client:prerequisites]
     script: |
       mise -C ../.. exec -- go test -c -o crates/sync-engine/dist/listenbox-network-e2e ./crates/sync-engine
-      cp dist/listenbox-network-e2e dist/listenbox-journal-e2e
     inputs: ['@group(sources)', 'project://client?group=sources']
-    outputs: [dist/listenbox-network-e2e, dist/listenbox-journal-e2e]
+    outputs: [dist/listenbox-network-e2e]
