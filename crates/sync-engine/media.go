@@ -27,6 +27,7 @@ const (
 	mediaTimeBase         = 1000000
 	peakRateNumerator     = 12
 	peakRateDenominator   = 10
+	bufferSeconds         = 2 // rate-control window, in seconds of ladder bitrate
 	videoThreadCount      = 2
 	segmentSeconds        = 6
 	frameBoundaryEpsilon  = 1e-7
@@ -35,7 +36,7 @@ const (
 	minimumSeekFrames     = 2
 	millisecondsPerSecond = 1000
 	seekPreviewBitrate    = 12000
-	videoMinimumQuantizer = "18"
+	videoQuality          = "18" // x264 constant quality
 	height180p            = 180
 	height360p            = 360
 	height720p            = 720
@@ -400,13 +401,18 @@ type videoEncoder struct {
 }
 
 func videoEncoderOptions(iframe bool) map[string]string {
-	options := map[string]string{"allow_skip_frames": "0", "rc_mode": "bitrate"}
-	if !iframe {
-		options["profile"] = "high"
-		// The finest quantizer is the quality target: a still picture stays small
-		// and the ladder bitrate only bounds a busy one.
-		options["qmin"] = videoMinimumQuantizer
+	// Keyframes come only from the fixed GOP, so every rendition cuts its
+	// segments on the same frames.
+	options := map[string]string{"profile": "high", "sc_threshold": "0"}
+	if iframe {
+		options["preset"] = "ultrafast"
+		return options
 	}
+	// Constant quality spends bits on the picture, so a still picture stays
+	// small and the ladder bitrate only bounds a busy one.
+	options["preset"] = "superfast"
+	options["crf"] = videoQuality
+	options["x264-params"] = "rc-lookahead=10:mbtree=1"
 	return options
 }
 
@@ -420,9 +426,9 @@ func newVideoEncoder(
 	iframe bool,
 	duration float64,
 ) (*videoEncoder, error) {
-	codec := a.FindEncoderByName("libopenh264")
+	codec := a.FindEncoderByName("libx264")
 	if codec == nil {
-		return nil, errors.New("bundled OpenH264 encoder unavailable")
+		return nil, errors.New("bundled x264 encoder unavailable")
 	}
 	encoder := a.AllocCodecContext(codec)
 	if encoder == nil {
@@ -766,8 +772,12 @@ func (v *videoEncoder) configure(
 	encoder.SetPixelFormat(a.PixelFormatYuv420P)
 	encoder.SetTimeBase(a.NewRational(rate.Den(), rate.Num()))
 	encoder.SetFramerate(rate)
-	encoder.SetBitRate(bitrate)
+	if iframe {
+		encoder.SetBitRate(bitrate)
+	}
 	encoder.SetRateControlMaxRate(bitrate * peakRateNumerator / peakRateDenominator)
+	encoder.SetRateControlBufferSize(int(bitrate * bufferSeconds))
+	// B-frames would delay every segment's first picture.
 	encoder.SetMaxBFrames(0)
 	encoder.SetThreadCount(videoThreadCount)
 	encoder.SetFlags(a.NewCodecContextFlags(a.CodecContextFlagGlobalHeader))

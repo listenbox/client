@@ -44,6 +44,10 @@ CC = "{% if os() == 'windows' %}\"{{ get_env(name='MSYS2_LOCATION', default='C:/
 CXX = "{% if os() == 'windows' %}\"{{ get_env(name='MSYS2_LOCATION', default='C:/msys64') }}/{% if arch() == 'arm64' %}clangarm64{% else %}clang64{% endif %}/bin/clang++.exe\"{% elif os() == 'macos' %}/usr/bin/clang++{% else %}clang++{% endif %}"
 PKG_CONFIG = "{% if os() == 'windows' %}{{ get_env(name='MSYS2_LOCATION', default='C:/msys64') }}/{% if arch() == 'arm64' %}clangarm64{% else %}clang64{% endif %}/bin/pkg-config.exe{% else %}pkg-config{% endif %}"
 PKG_CONFIG_PATH = "{{config_root}}/.cache/ffmpeg/lib/pkgconfig"
+# Go's build cache keys cgo packages by CGO_* flags but not by pkg-config
+# output, so go-astiav keeps linking the previous codec libraries. Change this
+# whenever internal/nativebuild changes which libraries it builds.
+CGO_CPPFLAGS = "-DLISTENBOX_NATIVE_CODECS=x264_b35605ace3dd"
 # Tailscale SQLite's monotonic clock uses MinGW's winpthreads implementation.
 # Link it statically for both tests and the distributed application.
 # CGO packages repeat shared native dependencies; Apple's linker already ignores

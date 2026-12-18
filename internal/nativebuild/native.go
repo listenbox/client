@@ -228,6 +228,13 @@ func archive(ctx context.Context, cache, name, url, checksum string) (string, er
 	return path, nil
 }
 
+// x264 is pinned to a commit of its stable branch; VideoLAN publishes no
+// release tarballs.
+const (
+	x264Commit   = "b35605ace3ddf7c1a5d67a2eb553f034aef41d55"
+	x264Checksum = "cd71a7515b0e9a012e1ac9b1f8415bebcaf6fc97d4db32286642ac4c0fbe24f9"
+)
+
 func Build(ctx context.Context, root string) error {
 	toolchain, err := HostToolchain(ctx)
 	if err != nil {
@@ -242,7 +249,7 @@ func Build(ctx context.Context, root string) error {
 	if err := os.MkdirAll(sourceRoot, privateDirectoryMode); err != nil {
 		return err
 	}
-	stamp := "go-astiav-9.0.2-openh264-2.6.0-v2-" + runtime.GOOS + "-" + runtime.GOARCH
+	stamp := "go-astiav-9.0.2-x264-" + x264Commit[:12] + "-v2-" + runtime.GOOS + "-" + runtime.GOARCH
 	if runtime.GOOS == windowsOS || runtime.GOOS == darwinOS {
 		if runtime.GOOS == darwinOS {
 			stamp += "-apple-sdk-v2"
@@ -279,34 +286,36 @@ func buildNativeSources(
 	if err != nil {
 		return err
 	}
-	openh264, err := archive(
+	x264Name := "x264-" + x264Commit
+	x264, err := archive(
 		ctx,
 		cache,
-		"openh264-2.6.0.tar.gz",
-		"https://codeload.github.com/cisco/openh264/tar.gz/refs/tags/v2.6.0",
-		"558544ad358283a7ab2930d69a9ceddf913f4a51ee9bf1bfb9e377322af81a69",
+		x264Name+".tar.gz",
+		"https://code.videolan.org/videolan/x264/-/archive/"+x264Commit+"/"+x264Name+".tar.gz",
+		x264Checksum,
 	)
 	if err != nil {
 		return err
 	}
-	for _, name := range []string{"FFmpeg-n9.0.2", "openh264-2.6.0"} {
+	for _, name := range []string{"FFmpeg-n9.0.2", x264Name} {
 		if err := os.RemoveAll(filepath.Join(sourceRoot, name)); err != nil {
 			return err
 		}
 	}
+	// Libraries of an earlier build must not stay where the linker looks.
+	if err := os.RemoveAll(prefix); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(prefix, privateDirectoryMode); err != nil {
+		return err
+	}
 	if err := toolchain.Extract(ctx, ffmpeg, sourceRoot); err != nil {
 		return err
 	}
-	if err := toolchain.Extract(ctx, openh264, sourceRoot); err != nil {
+	if err := toolchain.Extract(ctx, x264, sourceRoot); err != nil {
 		return err
 	}
-	ffmpegRoot, h264Root := filepath.Join(
-		sourceRoot,
-		"FFmpeg-n9.0.2",
-	), filepath.Join(
-		sourceRoot,
-		"openh264-2.6.0",
-	)
+	ffmpegRoot, x264Root := filepath.Join(sourceRoot, "FFmpeg-n9.0.2"), filepath.Join(sourceRoot, x264Name)
 	release, err := os.ReadFile(filepath.Join(ffmpegRoot, "RELEASE"))
 	if err != nil {
 		return err
@@ -319,37 +328,31 @@ func buildNativeSources(
 	); err != nil {
 		return err
 	}
-	if err := buildNativeLibraries(ctx, toolchain, prefix, ffmpegRoot, h264Root); err != nil {
+	if err := buildNativeLibraries(ctx, toolchain, prefix, ffmpegRoot, x264Root); err != nil {
 		return err
 	}
-	return writeNativeNotices(prefix, ffmpegRoot, h264Root, stamp)
+	return writeNativeNotices(prefix, ffmpegRoot, x264Root, stamp)
 }
 
-func writeNativeNotices(prefix, ffmpegRoot, h264Root, stamp string) error {
+func writeNativeNotices(prefix, ffmpegRoot, x264Root, stamp string) error {
 	notice := []byte(
 		"FFmpeg 9.0.2; source https://github.com/FFmpeg/FFmpeg/tree/n9.0.2\nBuild: intern" +
 			"al/nativebuild\n",
 	)
-	license, err := os.ReadFile(filepath.Join(ffmpegRoot, "COPYING.LGPLv2.1"))
+	// Linking x264 makes this FFmpeg build GPL version 2 or later.
+	license, err := os.ReadFile(filepath.Join(ffmpegRoot, "COPYING.GPLv2"))
 	if err != nil {
 		return err
 	}
 	notice = append(notice, license...)
-	// #nosec G306 G703 -- Public distribution notices inside the owned native build output.
-	if err := os.WriteFile(
-		filepath.Join(prefix, "COPYING.LGPLv2.1"),
-		license,
-		distributionFileMode,
-	); err != nil {
-		return err
-	}
-	license, err = os.ReadFile(filepath.Join(h264Root, "LICENSE"))
+	notice = append(
+		notice,
+		[]byte("\nx264 "+x264Commit+"; source https://code.videolan.org/videolan/x264/-/tree/"+
+			x264Commit+"\n")...)
+	license, err = os.ReadFile(filepath.Join(x264Root, "COPYING"))
 	if err != nil {
 		return err
 	}
-	notice = append(
-		notice,
-		[]byte("\nOpenH264 2.6.0; source https://github.com/cisco/openh264/tree/v2.6.0\n")...)
 	notice = append(notice, license...)
 	// #nosec G306 G703 -- Public distribution notices inside the owned native build output.
 	if err := os.WriteFile(
@@ -370,7 +373,7 @@ func writeNativeNotices(prefix, ffmpegRoot, h264Root, stamp string) error {
 func buildNativeLibraries(
 	ctx context.Context,
 	toolchain Toolchain,
-	prefix, ffmpegRoot, h264Root string,
+	prefix, ffmpegRoot, x264Root string,
 ) error {
 	buildPrefix := filepath.ToSlash(prefix)
 	if runtime.GOOS == windowsOS {
@@ -380,7 +383,7 @@ func buildNativeLibraries(
 		}
 		buildPrefix = strings.TrimSpace(string(raw))
 	}
-	if err := buildOpenH264(ctx, toolchain, buildPrefix, h264Root); err != nil {
+	if err := buildX264(ctx, toolchain, buildPrefix, x264Root); err != nil {
 		return err
 	}
 	args := ffmpegArguments(ctx, toolchain, buildPrefix)
@@ -404,46 +407,48 @@ func buildNativeLibraries(
 	return nil
 }
 
-func buildOpenH264(ctx context.Context, toolchain Toolchain, buildPrefix, h264Root string) error {
-	assembly := "No"
-	arch := arm64Arch
-	osName := runtime.GOOS
-	cxxLibrary := "-lc++ -lm"
+func buildX264(ctx context.Context, toolchain Toolchain, buildPrefix, x264Root string) error {
+	args := []string{
+		"./configure",
+		"--prefix=" + buildPrefix,
+		"--enable-static",
+		"--enable-pic",
+		"--disable-cli",
+		"--disable-opencl",
+		"--disable-avs",
+		"--disable-swscale",
+		"--disable-lavf",
+		"--disable-ffms",
+		"--disable-gpac",
+		"--disable-lsmash",
+		"--bit-depth=8",
+		"--chroma-format=420",
+	}
+	tools := []string{"CC=" + filepath.ToSlash(toolchain.Command(ctx, clangCommand).Path)}
 	if runtime.GOARCH == amd64Arch {
-		assembly, arch = "Yes", "x86_64"
-	}
-	if runtime.GOOS == "linux" {
-		cxxLibrary = "-lstdc++ -lm -lpthread"
+		tools = append(tools, "AS="+filepath.ToSlash(toolchain.Command(ctx, "nasm").Path))
 	}
 	if runtime.GOOS == windowsOS {
-		osName = "mingw_nt"
+		host := "x86_64-w64-mingw32"
+		if runtime.GOARCH == arm64Arch {
+			host = "aarch64-w64-mingw32"
+		}
+		args = append(args, "--host="+host)
+		tools = append(
+			tools,
+			"AR="+filepath.ToSlash(toolchain.Command(ctx, "llvm-ar").Path),
+			"RANLIB="+filepath.ToSlash(toolchain.Command(ctx, "llvm-ranlib").Path),
+		)
 	}
-	jobs := "-j" + strconv.Itoa(runtime.NumCPU())
-	makeArgs := []string{
-		jobs,
-		"PREFIX=" + buildPrefix,
-		"OS=" + osName,
-		"ARCH=" + arch,
-		"USE_ASM=" + assembly,
-		"CC=" + filepath.ToSlash(toolchain.Command(ctx, clangCommand).Path),
-		"CXX=" + filepath.ToSlash(toolchain.Command(ctx, clangCXXCommand).Path),
-		"STATIC_LDFLAGS=" + cxxLibrary,
-		"BUILDTYPE=Release",
-		"install-static",
-	}
-	if ar := os.Getenv("AR"); ar != "" {
-		makeArgs = append(makeArgs, "AR="+ar)
-	}
-	makeArgs = append(makeArgs, "ASM="+filepath.ToSlash(toolchain.Command(ctx, "nasm").Path))
-	if runtime.GOOS == windowsOS {
-		makeArgs = append(makeArgs, "AR="+filepath.ToSlash(toolchain.Command(ctx, "llvm-ar").Path))
-	}
-	command := toolchain.Command(ctx, "make", makeArgs...)
-	command.Dir = h264Root
+	command := toolchain.Command(ctx, "bash", args...)
+	command.Dir = x264Root
+	command.Env = append(command.Environ(), tools...)
 	if err := run(command); err != nil {
 		return err
 	}
-	return nil
+	command = toolchain.Command(ctx, "make", "-j"+strconv.Itoa(runtime.NumCPU()), "install-lib-static")
+	command.Dir = x264Root
+	return run(command)
 }
 
 func ffmpegArguments(ctx context.Context, toolchain Toolchain, buildPrefix string) []string {
@@ -465,12 +470,13 @@ func ffmpegArguments(ctx context.Context, toolchain Toolchain, buildPrefix strin
 		"--enable-avfilter",
 		"--enable-swscale",
 		"--enable-swresample",
-		"--enable-libopenh264",
+		"--enable-gpl",
+		"--enable-libx264",
 		"--enable-protocol=file",
 		"--enable-demuxer=mov,matroska,ogg,aac",
 		"--enable-muxer=ipod,mp4,hls,mpegts",
 		"--enable-decoder=aac,opus,vorbis,h264,vp9,hevc",
-		"--enable-encoder=aac,libopenh264",
+		"--enable-encoder=aac,libx264",
 		"--enable-parser=aac,opus,vorbis,h264,vp9,hevc",
 		"--enable-bsf=aac_adtstoasc,h264_mp4toannexb",
 		"--enable-filter=abuffer,abuffersink,aresample,aformat,anull,buffer,buffersink,sc" +
