@@ -15,14 +15,14 @@ import (
 
 const appleKeyFileLimit = 8192
 
-// appleCommands manage the team's Podcasts Connect API key, with which
-// Listenbox hands Apple Podcasts each video podcast's HLS video.
+// appleCommands manage a podcast's Podcasts Connect API key, with which
+// Listenbox hands Apple Podcasts the podcast's HLS video.
 func (app *application) appleCommands() *cobra.Command {
-	apple := &cobra.Command{Use: "apple", Short: "Deliver video podcasts to Apple Podcasts"}
-	key := &cobra.Command{Use: "key", Short: "Manage the team's Podcasts Connect API key"}
+	apple := &cobra.Command{Use: "apple", Short: "Deliver a video podcast to Apple Podcasts"}
+	key := &cobra.Command{Use: "key", Short: "Manage a podcast's Podcasts Connect API key"}
 	set := &cobra.Command{
 		Use:   "set",
-		Short: "Save a Podcasts Connect API key from your own account and deliver every video podcast's video",
+		Short: "Save a Podcasts Connect API key from your own account and deliver the podcast's video",
 		Args:  cobra.NoArgs,
 		RunE:  app.setAppleKey,
 	}
@@ -38,47 +38,36 @@ func (app *application) appleCommands() *cobra.Command {
 	}
 	remove.Flags().Bool("yes", false, "Confirm removal")
 	status := &cobra.Command{
-		Use: "status", Short: "Show the key and how far each video podcast has reached Apple", Args: cobra.NoArgs,
+		Use: "status", Short: "Show the key and how far the podcast's video has reached Apple", Args: cobra.NoArgs,
 		RunE: app.appleStatus,
 	}
 	status.Flags().Bool(jsonFlag, false, "Print the full response as JSON")
 	key.AddCommand(set, remove)
 	for _, command := range []*cobra.Command{set, remove, status} {
-		command.Flags().String(teamFlag, "", "Team ID or name; defaults to the authorized team")
+		command.Flags().String(showFlag, "", "Podcast slug")
+		_ = command.MarkFlagRequired(showFlag)
 	}
 	apple.AddCommand(key, status)
 	return apple
 }
 
-func (app *application) appleQuery(c *cobra.Command) (string, error) {
-	team := strings.TrimSpace(flagString(c, teamFlag))
-	if team == "" {
-		return "", nil
-	}
-	id, err := app.findTeam(c.Context(), team, false)
-	if err != nil {
-		return "", err
-	}
-	return "?team_id=" + url.QueryEscape(id), nil
+func applePath(c *cobra.Command) string {
+	return "/s/shows/" + url.PathEscape(strings.TrimSpace(flagString(c, showFlag))) + "/apple-podcasts"
 }
 
 func (app *application) setAppleKey(c *cobra.Command, _ []string) error {
-	query, err := app.appleQuery(c)
-	if err != nil {
-		return err
-	}
 	privateKey, err := readAppleKeyFile(flagString(c, "key-file"))
 	if err != nil {
 		return err
 	}
 	var status p.ApplePodcasts
-	if err := app.api.JSON(c.Context(), "PUT", "/s/team/apple-podcasts/key"+query, p.SaveApplePodcastsKey{
+	if err := app.api.JSON(c.Context(), "PUT", applePath(c)+"/key", p.SaveApplePodcastsKey{
 		IssuerId: strings.TrimSpace(flagString(c, "issuer")), KeyId: strings.TrimSpace(flagString(c, "key-id")),
 		PrivateKey: privateKey,
 	}, &status); err != nil {
 		return err
 	}
-	fmt.Println("Apple accepted the key. Listenbox now delivers each video podcast's video to Apple Podcasts.")
+	fmt.Println("Apple accepted the key. Listenbox now delivers this podcast's video to Apple Podcasts.")
 	printAppleStatus(status)
 	return nil
 }
@@ -101,13 +90,9 @@ func readAppleKeyFile(path string) (string, error) {
 
 func (app *application) removeAppleKey(c *cobra.Command, _ []string) error {
 	if yes, _ := c.Flags().GetBool("yes"); !yes {
-		return errors.New("pass --yes to forget the team's Podcasts Connect key")
+		return errors.New("pass --yes to forget the podcast's Podcasts Connect key")
 	}
-	query, err := app.appleQuery(c)
-	if err != nil {
-		return err
-	}
-	if err := app.api.JSON(c.Context(), "DELETE", "/s/team/apple-podcasts/key"+query, nil, nil); err != nil {
+	if err := app.api.JSON(c.Context(), "DELETE", applePath(c)+"/key", nil, nil); err != nil {
 		return err
 	}
 	fmt.Println("Forgot the Podcasts Connect key. Videos Apple already has stay there.")
@@ -115,12 +100,8 @@ func (app *application) removeAppleKey(c *cobra.Command, _ []string) error {
 }
 
 func (app *application) appleStatus(c *cobra.Command, _ []string) error {
-	query, err := app.appleQuery(c)
-	if err != nil {
-		return err
-	}
 	var status p.ApplePodcasts
-	if err := app.api.JSON(c.Context(), "GET", "/s/team/apple-podcasts"+query, nil, &status); err != nil {
+	if err := app.api.JSON(c.Context(), "GET", applePath(c), nil, &status); err != nil {
 		return err
 	}
 	if asJSON, _ := c.Flags().GetBool(jsonFlag); asJSON {
@@ -135,16 +116,10 @@ func printAppleStatus(status p.ApplePodcasts) {
 		fmt.Println("No Podcasts Connect key. Run listenbox apple key set to add one from your own account.")
 		return
 	}
-	fmt.Printf("Key %s, issuer %s, checked %s\n", status.Key.KeyId, status.Key.IssuerId,
+	fmt.Printf("Key %s, issuer %s, accepted %s\n", status.Key.KeyId, status.Key.IssuerId,
 		time.UnixMilli(status.Key.VerifiedAt).UTC().Format(time.RFC3339))
-	if status.Key.Problem != nil {
-		fmt.Println(*status.Key.Problem)
-	}
-	for _, show := range status.Shows {
-		line := fmt.Sprintf("%s\t%d delivered\t%d waiting", show.Title, show.Delivered, show.Waiting)
-		if show.Problem != nil {
-			line += "\t" + *show.Problem
-		}
-		fmt.Println(line)
+	fmt.Printf("%d delivered\t%d waiting\n", status.Delivered, status.Waiting)
+	if status.Problem != nil {
+		fmt.Println(*status.Problem)
 	}
 }
