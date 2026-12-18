@@ -444,8 +444,8 @@ paths:
     put:
       description: Atomically update the supplied shared podcast fields. Requires
         show:update and current write access. Artwork must be a completed image
-        upload owned by this show and team. Feed-specific overrides and omitted
-        metadata are preserved. Replaying a request is safe.
+        upload owned by this show and team. Omitted metadata is preserved.
+        Replaying a request is safe.
       operationId: updateShow
       parameters:
         - name: show_slug
@@ -528,12 +528,12 @@ paths:
   /s/shows/{show_slug}/sync/metadata:
     put:
       description: Atomically update imported episode titles and fill missing podcast
-        artwork through a completed image asset. Existing primary-feed artwork,
-        show artwork and source thumbnails are preserved, including artwork
-        saved after the client scan. Requires show:update and write access;
-        title changes also require episode:update. Rechecks the current YouTube
-        linkage and paid plan under the show lock. Replaying a committed request
-        is safe; media, publication dates and episode artwork are unchanged.
+        artwork through a completed image asset. Existing show artwork and
+        source thumbnails are preserved, including artwork saved after the
+        client scan. Requires show:update and write access; title changes also
+        require episode:update. Rechecks the current YouTube linkage and paid
+        plan under the show lock. Replaying a committed request is safe; media,
+        publication dates and episode artwork are unchanged.
       operationId: updateSyncMetadata
       parameters:
         - name: show_slug
@@ -629,8 +629,8 @@ paths:
         schema:
           $ref: "#/components/schemas/ShowSlug"
     get:
-      description: Read the current published episode sequence for all feeds of a
-        show, including creator-uploaded episodes.
+      description: Read the current published episode sequence of a show's feed,
+        including creator-uploaded episodes.
       operationId: getEpisodeOrder
       security:
         - ApiKeyAuth: []
@@ -2317,15 +2317,14 @@ components:
           $ref: "#/components/schemas/ShowLanguage"
         image_url:
           type: string
-          description: Public podcast artwork, with the primary feed artwork taking
-            precedence over show artwork and source thumbnail. Absence means no
-            artwork is available.
+          description: "Public podcast artwork: the show's own artwork, else its source
+            thumbnail. Absence means no artwork is available."
           format: uri
           pattern: ^https?://\S+$
         episode_count:
           minimum: 0
           description: Number of episodes, including drafts. Counted once per episode
-            regardless of feeds or media outputs.
+            regardless of media outputs.
           type: integer
           format: int64
         last_episode_at:
@@ -2727,14 +2726,6 @@ components:
       required:
         - episode_ids
       additionalProperties: false
-    FeedID:
-      type: string
-      pattern: ^lb_
-    ShowFeedKind:
-      type: string
-      enum:
-        - audio
-        - video
     ShowAnalyticsDaily:
       type: object
       properties:
@@ -2881,15 +2872,42 @@ components:
         - downloads
         - podcast_consumers
       additionalProperties: false
-    ShowAnalyticsFeed:
+    SHA256Hex:
+      type: string
+      pattern: ^[a-f0-9]{64}$
+    ShowAnalyticsFilterSet:
       type: object
       properties:
-        feed_id:
-          $ref: "#/components/schemas/FeedID"
-        kind:
-          $ref: "#/components/schemas/ShowFeedKind"
-        title:
+        id:
+          minimum: 1
+          type: integer
+          format: int64
+        methodology_version:
           $ref: "#/components/schemas/NonEmptyString"
+        sha256:
+          $ref: "#/components/schemas/SHA256Hex"
+        activated_at:
+          $ref: "#/components/schemas/UnixMillis"
+      required:
+        - id
+        - methodology_version
+        - sha256
+        - activated_at
+      additionalProperties: false
+    ShowAnalytics:
+      description: IAB v2.3-aligned download and podcast consumer analytics for one
+        show across a UTC date range, with supplemental episode, geography, app,
+        and device breakdowns. Listenbox is not IAB certified.
+      type: object
+      properties:
+        show:
+          $ref: "#/components/schemas/Show"
+        from:
+          type: string
+          format: date
+        to:
+          type: string
+          format: date
         downloads:
           minimum: 0
           type: integer
@@ -2949,66 +2967,6 @@ components:
           minimum: 0
           type: integer
           format: int64
-      required:
-        - feed_id
-        - kind
-        - title
-        - downloads
-        - podcast_consumers
-        - previous_downloads
-        - previous_podcast_consumers
-        - daily
-        - episodes
-        - published_episodes
-        - countries
-        - unattributed_country_downloads
-        - apps
-        - unattributed_app_downloads
-        - devices
-        - unattributed_device_downloads
-      additionalProperties: false
-    SHA256Hex:
-      type: string
-      pattern: ^[a-f0-9]{64}$
-    ShowAnalyticsFilterSet:
-      type: object
-      properties:
-        id:
-          minimum: 1
-          type: integer
-          format: int64
-        methodology_version:
-          $ref: "#/components/schemas/NonEmptyString"
-        sha256:
-          $ref: "#/components/schemas/SHA256Hex"
-        activated_at:
-          $ref: "#/components/schemas/UnixMillis"
-      required:
-        - id
-        - methodology_version
-        - sha256
-        - activated_at
-      additionalProperties: false
-    ShowAnalytics:
-      description: IAB v2.3-aligned download and podcast consumer analytics for one
-        show across a UTC date range, with supplemental episode, geography, app,
-        and device breakdowns. Listenbox is not IAB certified.
-      type: object
-      properties:
-        show:
-          $ref: "#/components/schemas/Show"
-        from:
-          type: string
-          format: date
-        to:
-          type: string
-          format: date
-        feeds:
-          type: array
-          items:
-            $ref: "#/components/schemas/ShowAnalyticsFeed"
-          minItems: 1
-          maxItems: 2
         filter_sets:
           type: array
           items:
@@ -3026,7 +2984,19 @@ components:
         - show
         - from
         - to
-        - feeds
+        - downloads
+        - podcast_consumers
+        - previous_downloads
+        - previous_podcast_consumers
+        - daily
+        - episodes
+        - published_episodes
+        - countries
+        - unattributed_country_downloads
+        - apps
+        - unattributed_app_downloads
+        - devices
+        - unattributed_device_downloads
         - filter_sets
         - methodology_version
         - generated_at
@@ -3712,6 +3682,9 @@ components:
         - current_step
         - percent
       additionalProperties: false
+    FeedID:
+      type: string
+      pattern: ^lb_
     PublicRSSImportCompletedTerminalEvent:
       type: object
       properties:
@@ -3961,12 +3934,13 @@ components:
             at hls/master.m3u8. Normal HLS renditions are separate init.mp4 and
             <ordinal>.m4s objects listed by their playlists; they are not
             manifest objects and upload through the segments endpoint. Both
-            progressive outputs are mandatory regardless of configured RSS
-            feeds, belong to the episode media version, and are published
-            atomically. Creating or deleting an RSS feed does not generate or
-            delete media. The client processes media locally and uploads signed
-            parts directly to storage; the server validates object lengths,
-            content types and HLS structure before publication.
+            progressive outputs are mandatory, belong to the episode media
+            version, and are published atomically. The show's RSS feed lists
+            audio.m4a as the enclosure and the HLS package as
+            podcast:alternateEnclosure; video.mp4 stays available as a download.
+            The client processes media locally and uploads signed parts directly
+            to storage; the server validates object lengths, content types and
+            HLS structure before publication.
       required:
         - show_slug
         - youtube_url

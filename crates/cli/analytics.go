@@ -102,30 +102,21 @@ func printShowAnalytics(report p.ShowAnalytics) {
 		"%s (%s)\nRange: %s inclusive to %s exclusive UTC%s\n",
 		report.Show.Title, report.Show.Slug, report.From, report.To, partialNote,
 	)
-	for _, feed := range report.Feeds {
-		printFeedAnalytics(feed)
-	}
+	// One set of numbers: a download counts once, whether audio, MP4 or HLS.
+	fmt.Println()
+	fmt.Printf(
+		"  Downloads:         %d%s\n  Podcast consumers: %d%s\n",
+		report.Downloads, formatDelta(report.Downloads, report.PreviousDownloads),
+		report.PodcastConsumers, formatDelta(report.PodcastConsumers, report.PreviousPodcastConsumers),
+	)
+	printAnalyticsEpisodes(report.Episodes)
+	printAnalyticsCountries(report.Countries, report.UnattributedCountryDownloads)
+	printAnalyticsApps(report.Apps, report.UnattributedAppDownloads)
+	printAnalyticsDevices(report.Devices, report.UnattributedDeviceDownloads)
 	fmt.Printf(
 		"\nMethodology: %s (IAB v2.3-aligned; Listenbox is not IAB certified.)\n",
 		report.MethodologyVersion,
 	)
-}
-
-func printFeedAnalytics(feed p.ShowAnalyticsFeed) {
-	label := "Audio feed"
-	if feed.Kind == p.ShowFeedKindVideo {
-		label = "Video feed"
-	}
-	fmt.Printf("\n%s\n", label)
-	fmt.Printf(
-		"  Downloads:         %d%s\n  Podcast consumers: %d%s\n",
-		feed.Downloads, formatDelta(feed.Downloads, feed.PreviousDownloads),
-		feed.PodcastConsumers, formatDelta(feed.PodcastConsumers, feed.PreviousPodcastConsumers),
-	)
-	printAnalyticsEpisodes(feed.Episodes)
-	printAnalyticsCountries(feed.Countries, feed.UnattributedCountryDownloads)
-	printAnalyticsApps(feed.Apps, feed.UnattributedAppDownloads)
-	printAnalyticsDevices(feed.Devices, feed.UnattributedDeviceDownloads)
 }
 
 func printAnalyticsEpisodes(episodes []p.ShowAnalyticsEpisode) {
