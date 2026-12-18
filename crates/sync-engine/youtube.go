@@ -883,6 +883,33 @@ func preparationDiagnostics() io.Writer {
 	return os.Stderr
 }
 
+// packageMedia packages the downloaded media and returns its duration in seconds.
+func (t *videoImport) packageMedia(ctx context.Context, media *Media, chapters []packager.Chapter) (int64, error) {
+	if !t.audio {
+		return packager.PrepareVideo(
+			ctx,
+			t.directory,
+			media.Audio != nil,
+			t.maxHeight,
+			t.language,
+			chapters,
+			preparationDiagnostics(),
+		)
+	}
+	prepared := filepath.Join(t.directory, packager.AudioName)
+	err := packager.PrepareAudio(
+		ctx,
+		filepath.Join(t.directory, packager.SourceAudioName),
+		prepared,
+		chapters,
+		preparationDiagnostics(),
+	)
+	if err != nil {
+		return 0, err
+	}
+	return packager.MediaDuration(prepared)
+}
+
 func (t *videoImport) prepareMedia(ctx context.Context, media *Media, chapters []packager.Chapter) (int64, error) {
 	release, err := t.engine.Downloads.acquireStage(ctx, t.id, PrepareStage())
 	if err != nil {
@@ -900,29 +927,7 @@ func (t *videoImport) prepareMedia(ctx context.Context, media *Media, chapters [
 			media.Title,
 		)
 	}
-	var duration int64
-	if t.audio {
-		err = packager.PrepareAudio(
-			ctx,
-			filepath.Join(t.directory, packager.SourceAudioName),
-			filepath.Join(t.directory, packager.AudioName),
-			chapters,
-			preparationDiagnostics(),
-		)
-		if err == nil {
-			duration, err = packager.MediaDuration(filepath.Join(t.directory, packager.AudioName))
-		}
-	} else {
-		duration, err = packager.PrepareVideo(
-			ctx,
-			t.directory,
-			media.Audio != nil,
-			t.maxHeight,
-			t.language,
-			chapters,
-			preparationDiagnostics(),
-		)
-	}
+	duration, err := t.packageMedia(ctx, media, chapters)
 	if Production != "1" {
 		result := "success"
 		if err != nil {

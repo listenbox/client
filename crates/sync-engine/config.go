@@ -184,8 +184,8 @@ func (c Config) UpgradeURL(team string) (string, error) {
 }
 
 var (
-	slugPattern     = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
-	idSuffix        = regexp.MustCompile(`^[0-9a-f]{16}$`)
+	slugPattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+	idSuffix    = regexp.MustCompile(`^[0-9a-f]{16}$`)
 )
 
 func Nonblank(value string) (string, error) {
@@ -206,7 +206,6 @@ func Slug(value string) (string, error) {
 	}
 	return value, nil
 }
-
 
 func ValidID(value, prefix string) bool {
 	return strings.HasPrefix(value, prefix) &&

@@ -487,25 +487,31 @@ func newVideoEncoder(
 	if err := state.scaleFrom(decoder, width, height); err != nil {
 		return nil, err
 	}
-	state.output, err = newMediaOutput(destination, "hls")
-	if err != nil {
-		return nil, err
-	}
-	state.stream = state.output.format.NewStream(codec)
-	if state.stream == nil {
-		return nil, errors.New("allocate video stream")
-	}
-	if err := state.stream.CodecParameters().FromCodecContext(encoder); err != nil {
-		return nil, err
-	}
-	state.stream.SetTimeBase(encoder.TimeBase())
-	state.stream.SetAvgFrameRate(rate)
-	state.stream.SetRFrameRate(rate)
-	if err := writeMediaHeader(state.output, hlsOptions(filepath.Dir(destination), cut.segment)); err != nil {
+	if err := state.openOutput(codec, destination, rate, cut.segment); err != nil {
 		return nil, err
 	}
 	success = true
 	return state, nil
+}
+
+// openOutput starts the rung's HLS playlist, cut every segment seconds.
+func (v *videoEncoder) openOutput(codec *a.Codec, destination string, rate a.Rational, segment float64) error {
+	var err error
+	v.output, err = newMediaOutput(destination, "hls")
+	if err != nil {
+		return err
+	}
+	v.stream = v.output.format.NewStream(codec)
+	if v.stream == nil {
+		return errors.New("allocate video stream")
+	}
+	if err := v.stream.CodecParameters().FromCodecContext(v.encoder); err != nil {
+		return err
+	}
+	v.stream.SetTimeBase(v.encoder.TimeBase())
+	v.stream.SetAvgFrameRate(rate)
+	v.stream.SetRFrameRate(rate)
+	return writeMediaHeader(v.output, hlsOptions(filepath.Dir(destination), segment))
 }
 
 func (v *videoEncoder) close() {
@@ -1155,11 +1161,11 @@ func newVideoPreparation(
 	}
 	heights = append(heights, ceiling)
 	return &videoPreparation{
-		source:    source,
-		decoder:   decoder,
-		directory: directory,
-		language:  language,
-		videoPath: filepath.Join(directory, SourceVideoName),
+		source:        source,
+		decoder:       decoder,
+		directory:     directory,
+		language:      language,
+		videoPath:     filepath.Join(directory, SourceVideoName),
 		preparedAudio: filepath.Join(directory, AudioName),
 		width:         width,
 		height:        height,
@@ -1219,35 +1225,41 @@ func (p *videoPreparation) createRenditions(ctx context.Context) error {
 			); err != nil {
 				return err
 			}
-		} else {
-			bitrate := renditionBitrate(index, targetHeight, p.ceiling)
-			if p.copying {
-				// A copied picture sets the ladder's top: a smaller rung must
-				// not cost more than it.
-				share := p.copied.bitrate * int64(targetWidth*targetHeight) / int64(p.width*p.height)
-				bitrate = min(bitrate, max(share, videoBitrate180p))
-			}
-			v, err := newVideoEncoder(
-				p.source,
-				p.decoder,
-				playlist,
-				targetWidth,
-				targetHeight,
-				p.rate,
-				bitrate,
-				false,
-				p.duration,
-				cut,
-			)
-			if err != nil {
-				return err
-			}
-			p.encoders = append(p.encoders, v)
+		} else if err := p.encodeRung(playlist, index, targetWidth, targetHeight, cut); err != nil {
+			return err
 		}
 		p.variants = append(p.variants, name)
 		p.playlists = append(p.playlists, playlist)
 	}
 	return p.createSeek()
+}
+
+// encodeRung adds an encoder for one rung of the ladder.
+func (p *videoPreparation) encodeRung(playlist string, index, width, height int, cut videoCut) error {
+	bitrate := renditionBitrate(index, height, p.ceiling)
+	if p.copying {
+		// A copied picture sets the ladder's top: a smaller rung must not
+		// cost more than it.
+		share := p.copied.bitrate * int64(width*height) / int64(p.width*p.height)
+		bitrate = min(bitrate, max(share, videoBitrate180p))
+	}
+	v, err := newVideoEncoder(
+		p.source,
+		p.decoder,
+		playlist,
+		width,
+		height,
+		p.rate,
+		bitrate,
+		false,
+		p.duration,
+		cut,
+	)
+	if err != nil {
+		return err
+	}
+	p.encoders = append(p.encoders, v)
+	return nil
 }
 
 func (p *videoPreparation) createSeek() error {
