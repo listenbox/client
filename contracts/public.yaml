@@ -3979,18 +3979,18 @@ components:
             preserves these files unchanged until upload finishes and reuses
             this saved manifest when resuming or renewing signed URLs, without
             hashing media. An audio show accepts one audio.m4a object
-            (audio/mp4). A video show requires both video.mp4 (video/mp4) and
-            audio.m4a (audio/mp4), plus a complete relative HLS package rooted
-            at hls/master.m3u8. Normal HLS renditions are separate init.mp4 and
-            <ordinal>.m4s objects listed by their playlists; they are not
-            manifest objects and upload through the segments endpoint. Both
-            progressive outputs are mandatory, belong to the episode media
-            version, and are published atomically. The show's RSS feed lists
-            audio.m4a as the enclosure and the HLS package as
-            podcast:alternateEnclosure; video.mp4 stays available as a download.
-            The client processes media locally and uploads signed parts directly
-            to storage; the server validates object lengths, content types and
-            HLS structure before publication.
+            (audio/mp4). A video show requires audio.m4a (audio/mp4) plus a
+            complete relative HLS package rooted at hls/master.m3u8; video is
+            HLS only. A video.mp4 (video/mp4) that older clients still prepare
+            is accepted and discarded, never stored. Normal HLS renditions are
+            separate init.mp4 and <ordinal>.m4s objects listed by their
+            playlists; they are not manifest objects and upload through the
+            segments endpoint. Every output belongs to the episode media version
+            and is published atomically. The show's RSS feed lists audio.m4a as
+            the enclosure and the HLS package as podcast:alternateEnclosure. The
+            client processes media locally and uploads signed parts directly to
+            storage; the server validates object lengths, content types and HLS
+            structure before publication.
       required:
         - show_slug
         - youtube_url

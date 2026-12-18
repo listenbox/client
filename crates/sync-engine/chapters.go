@@ -1,7 +1,7 @@
 package syncengine
 
 // A video's YouTube chapters become its imported episode's chapters twice
-// over: baked into the prepared audio.m4a and video.mp4, as a QuickTime
+// over: baked into the prepared audio.m4a, as a QuickTime
 // chapter track and Nero's chpl box, which players read from the file, and
 // published through the episode update endpoint as a Podcasting 2.0 JSON
 // chapters file (<podcast:chapters>), which players read from the feed. They

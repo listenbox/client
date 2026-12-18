@@ -48,7 +48,6 @@ const (
 	videoBitrate1440p     = 9000000
 	videoBitrate2160p     = 16000000
 	bitsPerByte           = 8
-	muxStreamCount        = 2
 )
 
 const (
@@ -628,7 +627,6 @@ func PrepareVideo(
 	if err != nil {
 		return 0, err
 	}
-	preparation.chapters = chapters
 	defer preparation.close()
 	if err := preparation.createRenditions(ctx); err != nil {
 		return 0, err
@@ -636,7 +634,7 @@ func PrepareVideo(
 	if err := preparation.encode(ctx, input); err != nil {
 		return 0, err
 	}
-	return preparation.finish(ctx)
+	return preparation.finish()
 }
 
 func videoBitrate(height int) int64 {
@@ -754,65 +752,6 @@ func videoFacts(path string) (int, int, float64, string, error) {
 			extra[2],
 			extra[3],
 		), nil
-}
-
-func muxMedia(ctx context.Context, videoPath, audioPath, destination string, chapters []MediaChapter) error {
-	video, err := openMedia(videoPath)
-	if err != nil {
-		return err
-	}
-	defer closeMedia(video)
-	audio, err := openMedia(audioPath)
-	if err != nil {
-		return err
-	}
-	defer closeMedia(audio)
-	out, err := newMediaOutput(destination, "mp4")
-	if err != nil {
-		return err
-	}
-	defer out.close()
-	if err := addMediaChapters(out, chapters, time.Duration(audio.Duration())*time.Microsecond); err != nil {
-		return err
-	}
-	inputs := []*a.FormatContext{video, audio}
-	kinds := []a.MediaType{a.MediaTypeVideo, a.MediaTypeAudio}
-	sources := make([]*a.Stream, muxStreamCount)
-	targets := make([]*a.Stream, muxStreamCount)
-	for i := range inputs {
-		sources[i], err = mediaStream(inputs[i], kinds[i])
-		if err != nil {
-			return err
-		}
-		targets[i], err = addMediaStream(out, sources[i])
-		if err != nil {
-			return err
-		}
-	}
-	if err := writeMediaHeader(out, map[string]string{movflagsOption: faststartFlag}); err != nil {
-		return err
-	}
-	packets := []*a.Packet{a.AllocPacket(), a.AllocPacket()}
-	defer packets[0].Free()
-	defer packets[1].Free()
-	available := []bool{false, false}
-
-	mux := mediaMux{
-		inputs:    inputs,
-		sources:   sources,
-		targets:   targets,
-		packets:   packets,
-		available: available,
-		out:       out,
-	}
-	if err := mux.prime(ctx); err != nil {
-		return err
-	}
-	return mux.copy(ctx)
-}
-
-func packetTimestamp(packet *a.Packet, stream *a.Stream) float64 {
-	return float64(packet.Dts()) * stream.TimeBase().Float64()
 }
 
 func (v *videoEncoder) configure(
@@ -1090,10 +1029,9 @@ type videoPreparation struct {
 	rate                                               a.Rational
 	fps, duration                                      float64
 	heights                                            []int
-	audioPlaylist, seekRoot, seekPlaylist, progressive string
+	audioPlaylist, seekRoot, seekPlaylist string
 	playlists, variants                                []string
 	encoders                                           []*videoEncoder
-	chapters                                           []MediaChapter
 }
 
 func newVideoPreparation(
@@ -1168,7 +1106,6 @@ func (p *videoPreparation) createRenditions(ctx context.Context) error {
 		return err
 	}
 	p.playlists = []string{p.audioPlaylist}
-	p.progressive = ""
 	for index, targetHeight := range p.heights {
 		targetWidth := max(minimumVideoDimension, (p.width*targetHeight/p.height)&^1)
 		name := fmt.Sprintf("v%d-%d", targetHeight, index)
@@ -1211,9 +1148,6 @@ func (p *videoPreparation) createRenditions(ctx context.Context) error {
 		}
 		p.variants = append(p.variants, name)
 		p.playlists = append(p.playlists, playlist)
-		if targetHeight <= height1080p {
-			p.progressive = filepath.Join(root, "media.mp4")
-		}
 	}
 	return p.createSeek()
 }
@@ -1333,7 +1267,7 @@ func (p *videoPreparation) flush(ctx context.Context) error {
 	return nil
 }
 
-func (p *videoPreparation) finish(ctx context.Context) (int64, error) {
+func (p *videoPreparation) finish() (int64, error) {
 	if err := p.markSeekPlaylist(); err != nil {
 		return 0, err
 	}
@@ -1344,24 +1278,12 @@ func (p *videoPreparation) finish(ctx context.Context) (int64, error) {
 	if err := p.writeMaster(); err != nil {
 		return 0, err
 	}
-	if p.progressive == "" {
-		return 0, errors.New("no progressive video rendition")
-	}
-	if err := muxMedia(
-		ctx,
-		p.progressive,
-		p.preparedAudio,
-		filepath.Join(p.directory, "video.mp4"),
-		p.chapters,
-	); err != nil {
-		return 0, err
-	}
 	_, _, audioDuration, err := playlistBandwidth(p.audioPlaylist)
 	if err != nil {
 		return 0, err
 	}
-	// Measurement and the progressive mux read the single-file payloads; the
-	// published normal renditions are separate init and segment objects.
+	// Measurement reads the single-file payloads; the published normal
+	// renditions are separate init and segment objects.
 	// Trick-play stays one byte-range file: it is small and I-frame-only.
 	// p.playlists is audio, the normal variants, then the seek playlist.
 	for _, playlist := range p.playlists[:len(p.playlists)-1] {
@@ -1483,33 +1405,6 @@ func appendMasterVariant(
 	return nil
 }
 
-func nextMuxPacket(
-	ctx context.Context,
-	input *a.FormatContext,
-	packet *a.Packet,
-	source *a.Stream,
-	available *bool,
-) error {
-	for {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		packet.Unref()
-		err := input.ReadFrame(packet)
-		if errors.Is(err, a.ErrEof) {
-			*available = false
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if packet.StreamIndex() == source.Index() {
-			*available = true
-			return nil
-		}
-	}
-}
-
 type measuredSegment struct {
 	bytes    int64
 	duration float64
@@ -1609,59 +1504,6 @@ func (p *videoPreparation) canCopyVideo(index, targetHeight, targetWidth int) bo
 		targetWidth == p.width &&
 		p.fps <= 60 &&
 		p.duration <= segmentSeconds
-}
-
-type mediaMux struct {
-	inputs           []*a.FormatContext
-	sources, targets []*a.Stream
-	packets          []*a.Packet
-	available        []bool
-	out              *mediaOutput
-}
-
-func (m *mediaMux) prime(ctx context.Context) error {
-	for i := range m.inputs {
-		if err := nextMuxPacket(
-			ctx,
-			m.inputs[i],
-			m.packets[i],
-			m.sources[i],
-			&m.available[i],
-		); err != nil {
-			return err
-		}
-		if !m.available[i] {
-			return errors.New("downloaded media stream was empty")
-		}
-	}
-	return nil
-}
-
-func (m *mediaMux) copy(ctx context.Context) error {
-	for m.available[0] || m.available[1] {
-		i := 0
-		if !m.available[0] ||
-			(m.available[1] && packetTimestamp(m.packets[1], m.sources[1]) < packetTimestamp(m.packets[0], m.sources[0])) {
-			i = 1
-		}
-		packet := m.packets[i]
-		packet.RescaleTs(m.sources[i].TimeBase(), m.targets[i].TimeBase())
-		packet.SetStreamIndex(m.targets[i].Index())
-		packet.SetPos(-1)
-		if err := m.out.format.WriteInterleavedFrame(packet); err != nil {
-			return err
-		}
-		if err := nextMuxPacket(
-			ctx,
-			m.inputs[i],
-			m.packets[i],
-			m.sources[i],
-			&m.available[i],
-		); err != nil {
-			return err
-		}
-	}
-	return m.out.format.WriteTrailer()
 }
 
 func (p *videoPreparation) appendSeekVariant(master *strings.Builder) error {

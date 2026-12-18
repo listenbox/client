@@ -414,8 +414,7 @@ func packageInventory(root string, audio bool) ([]p.PreparedMediaObject, error) 
 			return err
 		}
 		name = filepath.ToSlash(name)
-		if name != preparedAudioName &&
-			(audio || (name != "video.mp4" && !strings.HasPrefix(name, "hls/"))) {
+		if name != preparedAudioName && (audio || !strings.HasPrefix(name, "hls/")) {
 			return nil
 		}
 		if packageSegmentName(name) {

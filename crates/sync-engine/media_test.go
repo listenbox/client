@@ -162,16 +162,17 @@ func prepareVideoFixture(t *testing.T, separate, long bool) string {
 func assertVideoPackage(t *testing.T, separate bool) {
 	t.Helper()
 	directory := prepareVideoFixture(t, separate, false)
-	for _, file := range []string{"video.mp4", preparedAudioName} {
-		path := filepath.Join(directory, file)
-		fast, err := FastStart(path)
-		requireNoError(t, err)
-		if !fast {
-			t.Fatal(file, "is not fast start")
-		}
-		decodedMedia(t, path, a.MediaTypeAudio)
+	audio := filepath.Join(directory, preparedAudioName)
+	fast, err := FastStart(audio)
+	requireNoError(t, err)
+	if !fast {
+		t.Fatal(preparedAudioName, "is not fast start")
 	}
-	decodedMedia(t, filepath.Join(directory, "video.mp4"), a.MediaTypeVideo)
+	decodedMedia(t, audio, a.MediaTypeAudio)
+	// Video is HLS only: no progressive MP4 sits beside the package.
+	if _, err := os.Stat(filepath.Join(directory, "video.mp4")); !os.IsNotExist(err) {
+		t.Fatalf("progressive video.mp4 was prepared: %v", err)
+	}
 	master, err := os.ReadFile(filepath.Join(directory, "hls/master.m3u8"))
 	requireNoError(t, err)
 	for _, required := range []string{"RESOLUTION=1280x720", "audio/index.m3u8", "video/index.m3u8"} {
@@ -224,12 +225,12 @@ func assertSeparateRendition(t *testing.T, root string, typ a.MediaType) {
 	decodedMedia(t, payload, typ)
 }
 
-func TestCombinedAvcAacProducesPlayableMp4AndHls(t *testing.T) {
+func TestCombinedAvcAacProducesPlayableAudioAndHls(t *testing.T) {
 	t.Parallel()
 	assertVideoPackage(t, false)
 }
 
-func TestSeparateOpusAndAvcProducePlayableMp4AndHls(t *testing.T) {
+func TestSeparateOpusAndAvcProducePlayableAudioAndHls(t *testing.T) {
 	t.Parallel()
 	assertVideoPackage(t, true)
 }
@@ -245,9 +246,15 @@ func TestStillVideoIsSizedByItsPicture(t *testing.T) {
 	defer cancel()
 	_, err = PrepareVideo(ctx, directory, false, 1080, "en", nil)
 	requireNoError(t, err)
-	info, err := os.Stat(filepath.Join(directory, "video.mp4"))
+	renditions, err := os.ReadDir(filepath.Join(directory, "hls", "video"))
 	requireNoError(t, err)
-	if bitrate := info.Size() * 8 / 7; bitrate > 450_000 {
+	var size int64
+	for _, entry := range renditions {
+		info, err := entry.Info()
+		requireNoError(t, err)
+		size += info.Size()
+	}
+	if bitrate := size * 8 / 7; bitrate > 450_000 {
 		t.Fatalf("still 720p video = %d bps", bitrate)
 	}
 }
