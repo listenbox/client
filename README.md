@@ -1,14 +1,47 @@
-# Listenbox
+# Listenbox: YouTube to podcast
 
-**Agent-friendly audio and video podcast hosting.**
+**Turn a YouTube channel or playlist into a podcast RSS feed for Apple Podcasts,
+Spotify, Pocket Casts and any podcast app.**
 
-[Listenbox](https://listenbox.app/) gives your recordings a home and your audience
-a podcast feed. Publish audio and video, bring in your YouTube catalog, and keep
-new episodes in sync.
+[Listenbox](https://listenbox.app/) imports your YouTube back catalog as podcast
+episodes, keeps new videos syncing, and hosts your audio or video podcast and
+its RSS feed. This repository is the open-source Listenbox client: the desktop
+app that runs YouTube imports on your Mac or Windows PC, and the `listenbox` CLI
+for terminals, scripts and AI agents with a shell. The client downloads and
+prepares recordings on your computer, then uploads them to Listenbox.
 
-Let your agent handle the publishing work. The open-source CLI gives any agent
-with a shell the same commands you use to create podcasts, upload recordings,
-and manage episodes. Keep uploads as drafts for review or publish when ready.
+You need a [Listenbox account and a paid hosting plan](https://listenbox.app/pricing/),
+and a public YouTube channel or playlist you have the rights to publish.
+
+## Quick start
+
+**Desktop app:** download it for an Apple Silicon Mac or a Windows 11 PC from
+[listenbox.app/download](https://listenbox.app/download/) or the
+[latest release](https://github.com/listenbox/client/releases/latest). Sign in,
+choose **Import from YouTube** and paste your playlist or channel URL.
+
+**CLI:** build it from this repository (see [Development](#development)), then
+sign in, import, and keep syncing:
+
+```sh
+listenbox login
+listenbox import 'https://www.youtube.com/@your-channel/videos'
+listenbox youtube sync --watch
+```
+
+`listenbox import URL` creates a podcast from a public YouTube video, playlist
+or channel, or from an RSS feed. `listenbox youtube sync --watch` checks for new
+videos straight away, then hourly, until you stop it. Submit the podcast's RSS
+feed to Apple Podcasts and Spotify once; after approval, they pick up new
+episodes from it. The
+[YouTube import guide](https://listenbox.app/guides/import-youtube-as-a-podcast/)
+covers the whole workflow.
+
+The CLI also gives AI agents with a shell the commands you use to create
+podcasts, upload recordings, manage episodes and read analytics. Uploads stay
+drafts for review unless you publish them. To manage Listenbox from Claude or
+ChatGPT without a shell, connect its
+[MCP server](https://listenbox.app/guides/connect-an-mcp-client/).
 
 [CLI commands](crates/cli/README.md) ·
 [Desktop app](crates/desktop/README.md) ·

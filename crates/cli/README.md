@@ -125,7 +125,7 @@ for the publishing workflow.
 
 If YouTube asks you to sign in, export your session as a Netscape `cookies.txt`
 file using the
-[private-session export guide](https://listenbox.app/guides/import-youtube-as-a-podcast/#export-youtube-cookies).
+[private-session export guide](https://listenbox.app/help/youtube-sign-in/#1-export-youtube-cookies).
 Keep the complete header and tab-separated rows; JSON and copied HTTP Cookie
 headers are not accepted.
 
