@@ -357,9 +357,9 @@ func MediaDuration(path string) (int64, error) {
 	return int64(seconds), nil
 }
 
-func hlsOptions(root string) map[string]string {
+func hlsOptions(root string, segment float64) map[string]string {
 	return map[string]string{
-		"hls_time":             "6",
+		"hls_time":             strconv.FormatFloat(segment, 'f', -1, 64),
 		"hls_playlist_type":    "vod",
 		"hls_segment_type":     "fmp4",
 		"hls_flags":            "single_file",
@@ -371,6 +371,7 @@ func packageTrack(
 	ctx context.Context,
 	inputPath, directory, name string,
 	kind a.MediaType,
+	segment float64,
 ) (string, error) {
 	root := filepath.Join(directory, "hls", name)
 	if err := os.MkdirAll(root, directoryMode); err != nil {
@@ -395,13 +396,21 @@ func packageTrack(
 	if err != nil {
 		return "", err
 	}
-	if err := writeMediaHeader(out, hlsOptions(root)); err != nil {
+	if err := writeMediaHeader(out, hlsOptions(root, segment)); err != nil {
 		return "", err
 	}
 	if err := copyPackets(ctx, input, source, out, target); err != nil {
 		return "", err
 	}
 	return path, out.format.WriteTrailer()
+}
+
+// videoCut is where a video rendition's segments are cut.
+type videoCut struct {
+	// segment is the HLS muxer's segment length, in seconds.
+	segment float64
+	// keyframes, when set, are the frame numbers the encoder makes keyframes.
+	keyframes []int64
 }
 
 type videoEncoder struct {
@@ -413,11 +422,14 @@ type videoEncoder struct {
 	first            *int64
 	previous         *a.Frame
 	next, limit, gop int64
+	// keyframes, when set, are the only frames the encoder makes keyframes,
+	// so its segments are a copied picture's.
+	keyframes []int64
 }
 
 func videoEncoderOptions(iframe bool) map[string]string {
-	// Keyframes come only from the fixed GOP, so every rendition cuts its
-	// segments on the same frames.
+	// Keyframes come only from the frames the encoder marks, so every rendition
+	// cuts its segments on the same frames.
 	options := map[string]string{"profile": "high", "sc_threshold": "0"}
 	if iframe {
 		options["preset"] = "ultrafast"
@@ -440,6 +452,7 @@ func newVideoEncoder(
 	bitrate int64,
 	iframe bool,
 	duration float64,
+	cut videoCut,
 ) (*videoEncoder, error) {
 	codec := a.FindEncoderByName("libx264")
 	if codec == nil {
@@ -454,6 +467,7 @@ func newVideoEncoder(
 		rate:      rate,
 		inputTime: source.TimeBase(),
 		limit:     int64(math.Max(1, math.Ceil(duration*rate.Float64()))),
+		keyframes: cut.keyframes,
 	}
 	success := false
 	defer func() {
@@ -461,7 +475,7 @@ func newVideoEncoder(
 			state.close()
 		}
 	}()
-	state.configure(width, height, rate, bitrate, iframe)
+	state.configure(width, height, rate, bitrate, iframe, cut.keyframes != nil)
 	options, err := mediaOptions(videoEncoderOptions(iframe))
 	if err != nil {
 		return nil, err
@@ -487,7 +501,7 @@ func newVideoEncoder(
 	state.stream.SetTimeBase(encoder.TimeBase())
 	state.stream.SetAvgFrameRate(rate)
 	state.stream.SetRFrameRate(rate)
-	if err := writeMediaHeader(state.output, hlsOptions(filepath.Dir(destination))); err != nil {
+	if err := writeMediaHeader(state.output, hlsOptions(filepath.Dir(destination), cut.segment)); err != nil {
 		return nil, err
 	}
 	success = true
@@ -541,10 +555,8 @@ func (v *videoEncoder) sendPrevious() error {
 	}
 	defer frame.Free()
 	frame.SetPts(v.next)
-	boundary := int64(v.rate.Num()) * segmentSeconds
-	ticks := int64(v.rate.Den())
 	kind := a.PictureTypeNone
-	if v.gop == 1 || v.next == 0 || v.next*ticks/boundary > (v.next-1)*ticks/boundary {
+	if v.keyframe() {
 		kind = a.PictureTypeI
 	}
 	frame.SetPictureType(kind)
@@ -553,6 +565,24 @@ func (v *videoEncoder) sendPrevious() error {
 	}
 	v.next++
 	return v.drain()
+}
+
+// keyframe reports whether the next frame starts a GOP: every frame of an
+// I-frame rendition, the source's keyframes when they are followed, else one
+// every six seconds.
+func (v *videoEncoder) keyframe() bool {
+	if v.gop == 1 || v.next == 0 {
+		return true
+	}
+	if v.keyframes != nil {
+		for len(v.keyframes) > 0 && v.keyframes[0] < v.next {
+			v.keyframes = v.keyframes[1:]
+		}
+		return len(v.keyframes) > 0 && v.keyframes[0] == v.next
+	}
+	boundary := int64(v.rate.Num()) * segmentSeconds
+	ticks := int64(v.rate.Den())
+	return v.next*ticks/boundary > (v.next-1)*ticks/boundary
 }
 
 func (v *videoEncoder) accept(ctx context.Context, frame *a.Frame) error {
@@ -624,7 +654,30 @@ func PrepareVideo(
 	if err := PrepareAudio(ctx, audioPath, preparedAudio, chapters, diagnostics); err != nil {
 		return 0, err
 	}
-	input, err := openMedia(videoPath)
+	copied, err := planVideoCopy(videoPath)
+	if err != nil {
+		return 0, err
+	}
+	duration, err := prepareVideo(ctx, directory, maxHeight, language, copied)
+	if errors.Is(err, errUnalignedCopy) {
+		// The encoded rungs did not line up with the copied picture: encode
+		// every rung, from an empty package.
+		if err := os.RemoveAll(filepath.Join(directory, "hls")); err != nil {
+			return 0, err
+		}
+		duration, err = prepareVideo(ctx, directory, maxHeight, language, videoCopy{})
+	}
+	return duration, err
+}
+
+func prepareVideo(
+	ctx context.Context,
+	directory string,
+	maxHeight int,
+	language string,
+	copied videoCopy,
+) (int64, error) {
+	input, err := openMedia(filepath.Join(directory, SourceVideoName))
 	if err != nil {
 		return 0, err
 	}
@@ -650,6 +703,7 @@ func PrepareVideo(
 		return 0, err
 	}
 	defer preparation.close()
+	preparation.copied = copied
 	if err := preparation.createRenditions(ctx); err != nil {
 		return 0, err
 	}
@@ -780,7 +834,7 @@ func (v *videoEncoder) configure(
 	width, height int,
 	rate a.Rational,
 	bitrate int64,
-	iframe bool,
+	iframe, followsSource bool,
 ) {
 	encoder := v.encoder
 	encoder.SetWidth(width)
@@ -798,8 +852,13 @@ func (v *videoEncoder) configure(
 	encoder.SetThreadCount(videoThreadCount)
 	encoder.SetFlags(a.NewCodecContextFlags(a.CodecContextFlagGlobalHeader))
 	gop := int(math.Max(1, math.Ceil(rate.Float64()*segmentSeconds)))
-	if iframe {
+	switch {
+	case iframe:
 		gop = 1
+	case followsSource:
+		// A source keyframe may come up to 6.5 seconds after the last; the
+		// encoder must not add its own in between.
+		gop = int(math.Ceil(rate.Float64()*copiedSegmentLimit)) + 1
 	}
 	encoder.SetGopSize(gop)
 	v.gop = int64(gop)
@@ -1055,6 +1114,8 @@ type videoPreparation struct {
 	rate                                          a.Rational
 	fps, duration                                 float64
 	heights                                       []int
+	copied                                        videoCopy
+	copying                                       bool
 	audioPlaylist, seekRoot, seekPlaylist         string
 	playlists, variants                           []string
 	encoders                                      []*videoEncoder
@@ -1124,15 +1185,22 @@ func (p *videoPreparation) createRenditions(ctx context.Context) error {
 		p.directory,
 		"audio",
 		a.MediaTypeAudio,
+		segmentSeconds,
 	)
 	if err != nil {
 		return err
 	}
 	p.playlists = []string{p.audioPlaylist}
+	top := len(p.heights) - 1
+	p.copying = top > 0 && p.canCopyTop(p.heights[top])
+	cut := videoCut{segment: segmentSeconds}
+	if p.copying {
+		cut = videoCut{segment: p.copied.segment, keyframes: p.copied.keyframes}
+	}
 	for index, targetHeight := range p.heights {
 		targetWidth := max(minimumVideoDimension, (p.width*targetHeight/p.height)&^1)
 		name := fmt.Sprintf("v%d-%d", targetHeight, index)
-		if index == len(p.heights)-1 {
+		if index == top {
 			name = "video"
 		}
 		root := filepath.Join(p.directory, "hls", name)
@@ -1140,19 +1208,25 @@ func (p *videoPreparation) createRenditions(ctx context.Context) error {
 			return err
 		}
 		playlist := filepath.Join(root, "index.m3u8")
-		copyable := p.canCopyVideo(index, targetHeight, targetWidth)
-		if copyable {
+		if p.copying && index == top {
 			if _, err := packageTrack(
 				ctx,
 				p.videoPath,
 				p.directory,
 				name,
 				a.MediaTypeVideo,
+				cut.segment,
 			); err != nil {
 				return err
 			}
 		} else {
 			bitrate := renditionBitrate(index, targetHeight, p.ceiling)
+			if p.copying {
+				// A copied picture sets the ladder's top: a smaller rung must
+				// not cost more than it.
+				share := p.copied.bitrate * int64(targetWidth*targetHeight) / int64(p.width*p.height)
+				bitrate = min(bitrate, max(share, videoBitrate180p))
+			}
 			v, err := newVideoEncoder(
 				p.source,
 				p.decoder,
@@ -1163,6 +1237,7 @@ func (p *videoPreparation) createRenditions(ctx context.Context) error {
 				bitrate,
 				false,
 				p.duration,
+				cut,
 			)
 			if err != nil {
 				return err
@@ -1197,6 +1272,7 @@ func (p *videoPreparation) createSeek() error {
 		seekPreviewBitrate,
 		true,
 		p.duration,
+		videoCut{segment: segmentSeconds},
 	)
 	if err != nil {
 		return err
@@ -1291,6 +1367,12 @@ func (p *videoPreparation) flush(ctx context.Context) error {
 }
 
 func (p *videoPreparation) finish() (int64, error) {
+	if p.copying {
+		// p.playlists is audio, then the normal variants.
+		if err := verifyCopiedSegments(p.playlists[1:], p.fps); err != nil {
+			return 0, err
+		}
+	}
 	if err := p.markSeekPlaylist(); err != nil {
 		return 0, err
 	}
@@ -1521,13 +1603,14 @@ func sourceVideoRate(source *a.Stream) (a.Rational, float64, error) {
 	return rate, fps, nil
 }
 
-func (p *videoPreparation) canCopyVideo(index, targetHeight, targetWidth int) bool {
-	return index > 0 && p.decoder.CodecID() == a.CodecIDH264 &&
+// canCopyTop reports whether the top rung can be the source picture itself.
+func (p *videoPreparation) canCopyTop(targetHeight int) bool {
+	targetWidth := max(minimumVideoDimension, (p.width*targetHeight/p.height)&^1)
+	return p.copied.segment > 0 && p.decoder.CodecID() == a.CodecIDH264 &&
 		p.decoder.PixelFormat() == a.PixelFormatYuv420P &&
 		targetHeight == p.height &&
 		targetWidth == p.width &&
-		p.fps <= 60 &&
-		p.duration <= segmentSeconds
+		p.fps <= maximumVideoFrameRate
 }
 
 func (p *videoPreparation) appendSeekVariant(master *strings.Builder) error {
