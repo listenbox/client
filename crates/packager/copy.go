@@ -70,22 +70,29 @@ func planVideoCopy(path string) (videoCopy, error) {
 		return videoCopy{}, err
 	}
 	scan := keyframeScan{base: source.TimeBase(), rate: rate.Float64(), first: math.MinInt64}
+	if err := scan.read(input, source.Index()); err != nil {
+		return videoCopy{}, err
+	}
+	return scan.plan(), nil
+}
+
+// read scans every packet of the picture's stream.
+func (scan *keyframeScan) read(input *a.FormatContext, index int) error {
 	packet := a.AllocPacket()
 	defer packet.Free()
 	for {
 		err := input.ReadFrame(packet)
 		if errors.Is(err, a.ErrEof) {
-			break
+			return nil
 		}
 		if err != nil {
-			return videoCopy{}, err
+			return err
 		}
-		if packet.StreamIndex() == source.Index() {
+		if packet.StreamIndex() == index {
 			scan.packet(packet)
 		}
 		packet.Unref()
 	}
-	return scan.plan(), nil
 }
 
 // keyframeScan collects the source's keyframes as the HLS muxer sees them.
@@ -133,7 +140,8 @@ func (scan *keyframeScan) plan() videoCopy {
 		return videoCopy{}
 	}
 	limit := int64(copiedSegmentLimit * mediaTimeBase)
-	for tenths := segmentSeconds * tenthsPerSecond; tenths >= copiedShortestSegmentTenths; tenths -= copiedSegmentStepTenths {
+	shortest, step := copiedShortestSegmentTenths, copiedSegmentStepTenths
+	for tenths := segmentSeconds * tenthsPerSecond; tenths >= shortest; tenths -= step {
 		segment := int64(tenths) * mediaTimeBase / tenthsPerSecond
 		if longestCopiedSegment(scan.cuts, scan.end, segment) < limit {
 			return videoCopy{
