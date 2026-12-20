@@ -97,7 +97,7 @@ type captionPace struct {
 // captionsPaused says until when YouTube's rate limit pauses captions.
 func captionsPaused(until time.Time) error {
 	return fmt.Errorf(
-		"%w: YouTube captions paused until %s",
+		"%w: YouTube captions and chapters paused until %s",
 		ErrRateLimited,
 		until.Local().Format("15:04"), //nolint:gosmopolitan // Shown to the person at this computer, in its time zone.
 	)

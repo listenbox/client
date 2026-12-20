@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"mime"
 	"net/http"
 	"net/url"
 	"os"
@@ -93,7 +94,7 @@ func NewYouTube(ctx context.Context, api *API) (*YouTube, error) {
 			client = youtubei.EmbeddedWeb()
 		}
 	}
-	transport := youtubeTransport{api: api, jar: jar, continuations: make(map[string]bool)}
+	transport := &youtubeTransport{api: api, jar: jar, continuations: make(map[string]bool)}
 	bundle := api.youtubeJS.bundle()
 	engine, err := youtubei.New(ctx, transport.fetch, bundle.bundle)
 	if err != nil && bundle.downloaded && ctx.Err() == nil {
@@ -587,6 +588,23 @@ type youtubeTransport struct {
 	api           *API
 	jar           *CookieJar
 	continuations map[string]bool
+	// blocked holds the rate limit of the first page for automated queries
+	// YouTube answered with. It refuses whatever else the session would ask
+	// until it lets up, so the session asks it nothing more.
+	blocked atomic.Pointer[error]
+}
+
+// automatedQueries says whether YouTube answered with Google's page for
+// automated queries ("your computer or network may be sending automated
+// queries"), which it sends a computer it takes for a bot in place of
+// whatever was asked: an HTML 403 or 429 where YouTube.js expects JSON,
+// script or caption text.
+func automatedQueries(response *http.Response) bool {
+	if response.StatusCode != http.StatusForbidden && response.StatusCode != http.StatusTooManyRequests {
+		return false
+	}
+	media, _, err := mime.ParseMediaType(response.Header.Get("Content-Type"))
+	return err == nil && media == "text/html"
 }
 
 func (t *youtubeTransport) fetch(
@@ -599,7 +617,7 @@ func (t *youtubeTransport) fetch(
 	}
 	var body map[string]any
 	_ = json.Unmarshal(input.Body, &body)
-	if err := t.checkContinuation(u, body); err != nil {
+	if err := t.admit(u, body); err != nil {
 		return youtubei.FetchResponse{}, err
 	}
 	snapshot, err := t.jar.snapshot()
@@ -622,6 +640,11 @@ func (t *youtubeTransport) fetch(
 		response.Header.Values("Set-Cookie"),
 	); err != nil {
 		return youtubei.FetchResponse{}, err
+	}
+	if automatedQueries(response) {
+		blocked := fmt.Errorf("%w: YouTube answered with its page for automated queries", ErrRateLimited)
+		t.blocked.CompareAndSwap(nil, &blocked)
+		return youtubei.FetchResponse{}, *t.blocked.Load()
 	}
 	raw, err := ReadBounded(response.Body, youtubeResponseLimit)
 	if err != nil {
@@ -948,6 +971,15 @@ func resolvedMedia(
 		media.fallback = []youtubei.Client{youtubei.TV()}
 	}
 	return media
+}
+
+// admit refuses every request once YouTube took the session for a bot, and a
+// continuation the session already asked for.
+func (t *youtubeTransport) admit(u *url.URL, body map[string]any) error {
+	if blocked := t.blocked.Load(); blocked != nil {
+		return *blocked
+	}
+	return t.checkContinuation(u, body)
 }
 
 func (t *youtubeTransport) checkContinuation(u *url.URL, body map[string]any) error {

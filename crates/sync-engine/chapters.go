@@ -18,6 +18,12 @@ package syncengine
 // makes its own within days of an upload. Chapters the episode already has
 // are never replaced, and ones this computer added are not added again once
 // cleared. Media published before keeps what it was prepared with.
+//
+// A computer YouTube takes for a bot gets Google's page for automated queries
+// in place of a watch page. That is a rate limit, not an answer about the
+// video: like a 429, it pauses this computer's watch page and caption
+// requests, and the episode is asked again once the pause ends rather than
+// counted as failed.
 
 import (
 	"cmp"
@@ -69,10 +75,7 @@ func (yt *YouTube) youtubeChapters(ctx context.Context, id string) ([]p.EpisodeC
 	}
 	markers, err := yt.engine.ChapterMarkers(ctx, id)
 	if err != nil {
-		if strings.Contains(err.Error(), httpStatusPrefix+"429") {
-			return nil, fmt.Errorf("%w: chapters", ErrRateLimited)
-		}
-		return nil, err
+		return nil, chaptersFailure(err)
 	}
 	marked := markedChapters(markers)
 	chapters := make([]p.EpisodeChapter, 0, len(marked))
@@ -92,6 +95,15 @@ func (yt *YouTube) youtubeChapters(ctx context.Context, id string) ([]p.EpisodeC
 		chapters = append(chapters, p.EpisodeChapter{StartMilliseconds: start, Title: title})
 	}
 	return chapters, nil
+}
+
+// chaptersFailure is why asking YouTube for chapters failed: a rate limit
+// when YouTube limited this computer or took it for a bot.
+func chaptersFailure(err error) error {
+	if errors.Is(err, ErrRateLimited) || strings.Contains(err.Error(), httpStatusPrefix+"429") {
+		return fmt.Errorf("%w: chapters", ErrRateLimited)
+	}
+	return err
 }
 
 // markedChapters are the creator's chapters, else the first others the
