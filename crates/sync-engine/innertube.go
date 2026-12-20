@@ -21,9 +21,10 @@ import (
 )
 
 type Video struct {
-	ID, Title       string
-	SourceTitle     *string
-	DurationSeconds *int64
+	ID              string  `json:"id"`
+	Title           string  `json:"title"`
+	SourceTitle     *string `json:"source_title,omitempty"`
+	DurationSeconds *int64  `json:"duration_seconds,omitempty"`
 }
 
 const (
@@ -40,10 +41,11 @@ const (
 func (v Video) URL() string { return "https://www.youtube.com/watch?v=" + v.ID }
 
 type PlaylistSnapshot struct {
-	Title, ArtworkURL string
-	Present           []Video
-	EstimatedSeconds  int64
-	CanRemove         bool
+	Title            string  `json:"title"`
+	ArtworkURL       string  `json:"artwork_url"`
+	Present          []Video `json:"present"`
+	EstimatedSeconds int64   `json:"estimated_seconds"`
+	CanRemove        bool    `json:"can_remove"`
 }
 type PlaylistScan struct {
 	Title            string

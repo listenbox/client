@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gofrs/flock"
@@ -389,7 +390,33 @@ func syncSourceSnapshot(
 	return snapshot, nil
 }
 
+// sourceSnapshot is what a sync goes by of the show's source: the listing an
+// import admitted, else its playlist as playlistSnapshot lists it, else its
+// one video.
+func (e *Engine) sourceSnapshot(
+	ctx context.Context,
+	youtube *YouTube,
+	journal *Database,
+	origin, slug string,
+	source *url.URL,
+	scanned *PlaylistSnapshot,
+	collection string,
+) (PlaylistSnapshot, error) {
+	playlist := collectionPlaylistID(source)
+	if scanned != nil || playlist == "" {
+		return syncSourceSnapshot(ctx, youtube, source, scanned, collection)
+	}
+	snapshot, err := e.playlistSnapshot(ctx, youtube, journal, origin, slug, collection, playlist)
+	if err != nil {
+		return snapshot, fmt.Errorf("YouTube source %s: %w", collection, err)
+	}
+	return snapshot, nil
+}
+
 type syncRun struct {
+	// described counts the episodes a transcript fill-in gave the creator's
+	// chapters.
+	described                atomic.Int32
 	engine                   *Engine
 	api                      *API
 	journal                  *Database
@@ -738,7 +765,7 @@ func (e *Engine) syncInventory(
 	if scanned != nil && scannedSource != collection {
 		return report, errors.New("show source differs from the admitted playlist")
 	}
-	snapshot, err := syncSourceSnapshot(ctx, youtube, source, scanned, collection)
+	snapshot, err := e.sourceSnapshot(ctx, youtube, journal, api.Config.APIOrigin, slug, source, scanned, collection)
 	if err != nil {
 		return report, err
 	}

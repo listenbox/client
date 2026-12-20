@@ -19,7 +19,12 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-const RangeBytes = int64(1024 * 1024)
+// RangeBytes is the most of a stream one download request asks for. Every
+// request to YouTube's media servers counts toward what they tolerate from
+// this computer, so a range is as large as yt-dlp's: a one-hour 1080p video
+// takes a hundred or so rather than over a thousand. A range interrupted
+// partway is asked for again whole.
+const RangeBytes = int64(10 << 20)
 
 const (
 	maximumRangeWorkers = 4

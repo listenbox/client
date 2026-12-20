@@ -60,15 +60,18 @@ type PlaylistAuthor struct {
 	Name string `json:"name"`
 }
 type Playlist struct {
-	owner           *Engine
-	Handle          int             `json:"handle"`
-	Title           string          `json:"title"`
-	Author          *PlaylistAuthor `json:"author"`
-	Thumbnails      []Thumbnail     `json:"thumbnails"`
-	Items           []PlaylistItem  `json:"items"`
-	Alerts          []PlaylistAlert `json:"alerts"`
-	HasContinuation bool            `json:"has_continuation"`
-	IsComplete      bool            `json:"is_complete"`
+	owner      *Engine
+	Handle     int             `json:"handle"`
+	Title      string          `json:"title"`
+	Author     *PlaylistAuthor `json:"author"`
+	Thumbnails []Thumbnail     `json:"thumbnails"`
+	Items      []PlaylistItem  `json:"items"`
+	Alerts     []PlaylistAlert `json:"alerts"`
+	// TotalItems is the first page's count of the playlist's videos, as its
+	// sidebar words it ("527 videos"); "N/A" when YouTube shows none.
+	TotalItems      string `json:"total_items"`
+	HasContinuation bool   `json:"has_continuation"`
+	IsComplete      bool   `json:"is_complete"`
 }
 type BasicInfo struct {
 	ID               string      `json:"id"`
@@ -253,7 +256,7 @@ const __playability=status=>{if(!status)return null;const screen=status.error_sc
 const __playlist=page=>({
   handle:__retain(page),title:page.info?.title??'',thumbnails:page.info?.thumbnails??[],
   author:page.info?.author?{id:page.info.author.id??'',name:page.info.author.name??''}:null,
-  has_continuation:page.has_continuation,is_complete:page.is_complete,
+  has_continuation:page.has_continuation,is_complete:page.is_complete,total_items:page.info?.total_items??'',
   alerts:Array.from(page.page?.alerts??[],a=>({type:a.type,alert_type:a.alert_type})),
   items:Array.from(page.items,n=>{
     if(n.type==='PlaylistVideo')return {type:n.type,id:n.id,title:n.title.toString(),source_title:__text(n.title),is_playable:n.is_playable,duration_seconds:n.duration?.seconds??0,upcoming_ms:n.upcoming?.getTime()};

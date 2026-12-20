@@ -76,6 +76,7 @@ CREATE TABLE chapter_checks (
     episode_id TEXT NOT NULL,
     next_at INTEGER CHECK (next_at >= 0),
     failures INTEGER NOT NULL CHECK (failures >= 0),
+    published_at INTEGER CHECK (published_at >= 0),
     PRIMARY KEY (origin, episode_id)
 );
 CREATE TABLE caption_pace (
@@ -84,4 +85,13 @@ CREATE TABLE caption_pace (
     paused_until INTEGER NOT NULL CHECK (paused_until >= 0),
     limited_at INTEGER NOT NULL CHECK (limited_at >= 0),
     strikes INTEGER NOT NULL CHECK (strikes >= 0)
+);
+CREATE TABLE playlist_listings (
+    origin TEXT NOT NULL,
+    show_slug TEXT NOT NULL,
+    collection_url TEXT NOT NULL,
+    first_page TEXT NOT NULL,
+    snapshot TEXT NOT NULL,
+    listed_at INTEGER NOT NULL CHECK (listed_at >= 0),
+    PRIMARY KEY (origin, show_slug)
 );

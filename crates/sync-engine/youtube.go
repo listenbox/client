@@ -792,7 +792,7 @@ func (t *videoImport) prepare(ctx context.Context) (*p.CreateEpisodePackage, str
 	if err != nil || reason != "" {
 		return nil, reason, err
 	}
-	chapters := t.prepareChapters(ctx)
+	chapters := t.prepareChapters(ctx, media)
 	duration, err := t.prepareMedia(ctx, media, mediaChapters(chapters))
 	if err != nil {
 		return nil, "", err

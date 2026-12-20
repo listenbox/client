@@ -278,6 +278,7 @@ func (r *syncRun) addTranscripts(ctx context.Context, inventory p.SyncInventory)
 	}
 	added, err := r.pacedPass(ctx, TranscriptPass(), due, videos, transcriptPass, ask)
 	r.report.Transcripts += added
+	r.report.Chapters += int(r.described.Load())
 	r.report.TranscriptErr = err
 }
 
@@ -386,8 +387,10 @@ func (r *syncRun) addTranscript(
 	id string,
 	failures int,
 ) (bool, error) {
-	vtt, published, err := r.youtube.transcript(ctx, id, r.before.Show.Language)
+	vtt, info, err := r.youtube.transcript(ctx, id, r.before.Show.Language)
 	r.engine.captionAnswered(ctx, r.journal, err)
+	published, _ := mediaPublication(info, "")
+	r.addCreatorChapters(ctx, episode, info.BasicInfo.ShortDescription)
 	if err == nil && vtt != "" {
 		err = r.api.JSON(
 			ctx,
@@ -412,24 +415,23 @@ func (r *syncRun) addTranscript(
 }
 
 // transcript is the WebVTT of what the video says, or "" when it has no track
-// of that, from one player request as the session's playback client, and when
-// the video was published, zero when unknown. A video YouTube does not play
-// counts as a failure, asked again later.
-func (yt *YouTube) transcript(ctx context.Context, id, language string) (string, time.Time, error) {
+// of that, from one player request as the session's playback client, and
+// that player response. A video YouTube does not play counts as a failure,
+// asked again later.
+func (yt *YouTube) transcript(ctx context.Context, id, language string) (string, youtubei.VideoInfo, error) {
 	info, reason, err := yt.playerInfo(ctx, id, yt.playbackClient)
 	if err != nil {
-		return "", time.Time{}, err
+		return "", info, err
 	}
 	if reason != "" {
-		return "", time.Time{}, errors.New(reason)
+		return "", info, errors.New(reason)
 	}
-	published, _ := mediaPublication(info, "")
 	track, ok := spokenCaptionTrack(info, language)
 	if !ok {
-		return "", published, nil
+		return "", info, nil
 	}
 	vtt, err := yt.captionTrackTranscript(ctx, track)
-	return vtt, published, err
+	return vtt, info, err
 }
 
 // captionTrackTranscript is the track's WebVTT, or "" when it has no cues or
@@ -647,13 +649,13 @@ func vttTime(milliseconds int64) string {
 	)
 }
 
-// captionCheck is when this computer asks next for an episode's captions:
-// never again (zero) once it added them, and how many times in a row asking
-// failed.
+// captionCheck is when this computer asks next for an episode's captions or
+// chapters: never again (zero) once it added them, how many times in a row
+// asking failed, and, for chapters, when the video was published, if known.
 type captionCheck struct {
-	next     time.Time
-	failures int
-	asked    bool
+	next, published time.Time
+	failures        int
+	asked           bool
 }
 
 func (check captionCheck) due(now time.Time) bool {

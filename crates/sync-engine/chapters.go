@@ -8,16 +8,24 @@ package syncengine
 // are the chapters the watch page marks on its player bar: the creator's,
 // from timestamps in the description, else the ones YouTube made.
 //
-// An import asks for them once its media is downloaded, bakes them into the
-// media it prepares, keeps them beside it, so a resumed upload asks YouTube
-// nothing, and publishes them with the episode. When asking fails the media
-// goes without, and a later sync publishes them. Later syncs fill in imported
-// episodes that have none, the back catalog too, in playlist order, with one
-// watch page request each, in turns of the pace caption requests take. A
-// video without chapters is asked again while they may still come: YouTube
-// makes its own within days of an upload. Chapters the episode already has
-// are never replaced, and ones this computer added are not added again once
-// cleared. Media published before keeps what it was prepared with.
+// The creator's chapters are timestamped lines of the description, which
+// the player response an import or a transcript fill-in already has gives:
+// they cost no request. YouTube marks them when the timestamps start at
+// 0:00, are three or more, and are each at least ten seconds after the one
+// before; when the description's do not, only the watch page tells. YouTube
+// makes its own chapters days after an upload, if at all, and only the watch
+// page has them. So the watch page is asked for a video without the
+// creator's chapters once it is two days old, again at two weeks while it
+// has none, and never after: a video imported old is asked once.
+//
+// An import bakes the chapters into the media it prepares, keeps them beside
+// it, so a resumed upload asks YouTube nothing, and publishes them with the
+// episode. When asking fails the media goes without, and a later sync
+// publishes them. Later syncs fill in imported episodes that have none, the
+// back catalog too, in playlist order, in turns of the pace caption requests
+// take. Chapters the episode already has are never replaced, and ones this
+// computer added are not added again once cleared. Media published before
+// keeps what it was prepared with.
 //
 // A computer YouTube takes for a bot gets Google's page for automated queries
 // in place of a watch page. That is a rate limit, not an answer about the
@@ -37,7 +45,9 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -58,13 +68,19 @@ const (
 	// chapterPass bounds how long one sync fills in chapters; the rest waits
 	// for the next sync.
 	chapterPass = 10 * time.Minute
-	// chaptersUnknownAge is when to ask again for the chapters of a video
-	// whose publication this computer does not know.
-	chaptersUnknownAge = 30 * day
-	httpStatusPrefix   = "status code "
-	// creatorChapters are the player bar's chapters from timestamps in the
+	// The watch page is asked for the chapters of a video without the
+	// creator's once it is autoChaptersFirst old, again at autoChaptersLast.
+	autoChaptersFirst = 2 * day
+	autoChaptersLast  = 14 * day
+	// YouTube marks the creator's chapters when the description has at
+	// least creatorChaptersFewest timestamps, each creatorChapterShortest
+	// after the one before.
+	creatorChaptersFewest  = 3
+	creatorChapterShortest = 10 * time.Second
+	httpStatusPrefix       = "status code "
+	// creatorMarkers are the player bar's chapters from timestamps in the
 	// video's description.
-	creatorChapters = "DESCRIPTION_CHAPTERS"
+	creatorMarkers = "DESCRIPTION_CHAPTERS"
 )
 
 // youtubeChapters are the chapters the video's watch page marks, as the API
@@ -77,7 +93,12 @@ func (yt *YouTube) youtubeChapters(ctx context.Context, id string) ([]p.EpisodeC
 	if err != nil {
 		return nil, chaptersFailure(err)
 	}
-	marked := markedChapters(markers)
+	return episodeChapters(markedChapters(markers)), nil
+}
+
+// episodeChapters are marked chapters as the API takes them: in strictly
+// increasing start order, titled, within its limits.
+func episodeChapters(marked []youtubei.Chapter) []p.EpisodeChapter {
 	chapters := make([]p.EpisodeChapter, 0, len(marked))
 	for _, chapter := range marked {
 		start := int64(math.Round(chapter.StartMS))
@@ -94,7 +115,63 @@ func (yt *YouTube) youtubeChapters(ctx context.Context, id string) ([]p.EpisodeC
 		}
 		chapters = append(chapters, p.EpisodeChapter{StartMilliseconds: start, Title: title})
 	}
-	return chapters, nil
+	return chapters
+}
+
+// A chapter line of a description has a timestamp (m:ss or h:mm:ss) before
+// its title, past any bullet or bracket, or after it, each set off by
+// spaces, dashes, bars, colons or brackets.
+var (
+	chapterFirst = regexp.MustCompile(
+		`^[^\p{L}\p{N}]*?((?:\d{1,2}:)?\d{1,3}:\d{2})(?:[\s\p{Pd}|:.)\]]+(.*))?$`)
+	chapterLast = regexp.MustCompile(
+		`^(.*?)[\s\p{Pd}|:(\[]+((?:\d{1,2}:)?\d{1,3}:\d{2})[)\]]?[\s.]*$`)
+)
+
+// creatorChapters are the chapters the creator marked in the description
+// the way YouTube shows them: from the first line timestamped 0:00, every
+// timestamped line, three or more, each at least ten seconds after the one
+// before. None when the timestamps break those rules: then only the watch
+// page tells what YouTube shows.
+func creatorChapters(description string) []p.EpisodeChapter {
+	var marked []youtubei.Chapter
+	for line := range strings.Lines(description) {
+		start, title, ok := chapterLine(strings.TrimSpace(line))
+		switch {
+		case !ok || len(marked) == 0 && start != 0:
+			continue
+		case len(marked) > 0 && start-time.Duration(marked[len(marked)-1].StartMS)*time.Millisecond <
+			creatorChapterShortest:
+			return nil
+		}
+		marked = append(marked, youtubei.Chapter{Title: title, StartMS: float64(start.Milliseconds())})
+	}
+	if len(marked) < creatorChaptersFewest {
+		return nil
+	}
+	return episodeChapters(marked)
+}
+
+// chapterLine is the start and title of a description's line that is a
+// chapter.
+func chapterLine(line string) (time.Duration, string, bool) {
+	var stamp, title string
+	if match := chapterFirst.FindStringSubmatch(line); match != nil {
+		stamp, title = match[1], match[2]
+	} else if match := chapterLast.FindStringSubmatch(line); match != nil {
+		stamp, title = match[2], match[1]
+	} else {
+		return 0, "", false
+	}
+	seconds := 0
+	for index, part := range strings.Split(stamp, ":") {
+		value, err := strconv.Atoi(part)
+		if err != nil || index > 0 && value >= secondsPerMinute {
+			return 0, "", false
+		}
+		seconds = seconds*secondsPerMinute + value
+	}
+	return time.Duration(seconds) * time.Second, title, true
 }
 
 // chaptersFailure is why asking YouTube for chapters failed: a rate limit
@@ -114,7 +191,7 @@ func markedChapters(markers []youtubei.ChapterMarkers) []youtubei.Chapter {
 		if len(marker.Chapters) == 0 {
 			continue
 		}
-		if marker.Key == creatorChapters {
+		if marker.Key == creatorMarkers {
 			return marker.Chapters
 		}
 		if marked == nil {
@@ -124,13 +201,21 @@ func markedChapters(markers []youtubei.ChapterMarkers) []youtubei.Chapter {
 	return marked
 }
 
-// prepareChapters asks YouTube for the video's chapters and keeps them beside
-// its prepared media, returning them to bake in. When asking fails it keeps
-// none, and a later sync publishes them.
-func (t *videoImport) prepareChapters(ctx context.Context) []p.EpisodeChapter {
-	chapters, err := t.youtube.youtubeChapters(ctx, t.video.ID)
-	if err != nil {
-		return nil
+// prepareChapters keeps the video's chapters beside its prepared media,
+// returning them to bake in: the creator's, from the description, else,
+// once YouTube may have made its own, the watch page's. When asking fails it
+// keeps none, and a later sync publishes them.
+func (t *videoImport) prepareChapters(ctx context.Context, media *Media) []p.EpisodeChapter {
+	chapters := creatorChapters(media.Description)
+	published := time.UnixMilli(media.PublishedAt)
+	if len(chapters) == 0 && t.engine.clock.Now().Sub(published) >= autoChaptersFirst {
+		var err error
+		if chapters, err = t.youtube.youtubeChapters(ctx, t.video.ID); err != nil {
+			return nil
+		}
+	}
+	if chapters == nil {
+		chapters = []p.EpisodeChapter{}
 	}
 	body, err := json.Marshal(chapters)
 	path := filepath.Join(t.directory, preparedChaptersName)
@@ -172,7 +257,7 @@ func (e *Engine) publishPreparedChapters(
 	}
 	now := e.clock.Now()
 	if len(chapters) == 0 {
-		_ = journal.chaptersChecked(ctx, api.Config.APIOrigin, episode, chaptersRecheck(now, published), 0)
+		_ = journal.chaptersChecked(ctx, api.Config.APIOrigin, episode, chaptersRecheck(now, published), 0, published)
 		return
 	}
 	if api.JSON(
@@ -185,17 +270,21 @@ func (e *Engine) publishPreparedChapters(
 		return
 	}
 	chaptered()
-	_ = journal.chaptersChecked(ctx, api.Config.APIOrigin, episode, time.Time{}, 0)
+	_ = journal.chaptersChecked(ctx, api.Config.APIOrigin, episode, time.Time{}, 0, published)
 }
 
-// chaptersRecheck is when to ask again for the chapters of a video that has
-// none: YouTube makes its own within days of an upload; a creator may add
-// timestamps to an old video's description, rarely.
+// chaptersRecheck is when to ask the watch page again for the chapters of a
+// video that has none: once it is autoChaptersFirst old, again at
+// autoChaptersLast, and never after, nor when its publication is unknown.
 func chaptersRecheck(now, published time.Time) time.Time {
-	if published.IsZero() {
-		return now.Add(chaptersUnknownAge)
+	switch age := now.Sub(published); {
+	case published.IsZero() || age >= autoChaptersLast:
+		return time.Time{}
+	case age < autoChaptersFirst:
+		return published.Add(autoChaptersFirst)
+	default:
+		return published.Add(autoChaptersLast)
 	}
-	return captionsRecheck(now, published)
 }
 
 // addChapters adds the chapters of the imported episodes still in the source
@@ -211,7 +300,7 @@ func (r *syncRun) addChapters(ctx context.Context, inventory p.SyncInventory) {
 	}
 	due := dueChapters(inventory, videos, checks, r.engine.clock.Now())
 	ask := func(episode p.SyncEpisode, id string) (bool, error) {
-		return r.addEpisodeChapters(ctx, episode, id, checks[episode.Id].failures)
+		return r.addEpisodeChapters(ctx, episode, id, checks[episode.Id])
 	}
 	added, err := r.pacedPass(ctx, ChapterPass(), due, videos, chapterPass, ask)
 	r.report.Chapters += added
@@ -247,7 +336,7 @@ func (r *syncRun) addEpisodeChapters(
 	ctx context.Context,
 	episode p.SyncEpisode,
 	id string,
-	failures int,
+	check captionCheck,
 ) (bool, error) {
 	chapters, err := r.youtube.youtubeChapters(ctx, id)
 	r.engine.captionAnswered(ctx, r.journal, err)
@@ -265,13 +354,35 @@ func (r *syncRun) addEpisodeChapters(
 	case errors.Is(err, ErrRateLimited) || ctx.Err() != nil:
 		return false, err
 	case err != nil:
-		failures++
-		_ = r.journal.chaptersChecked(ctx, r.origin, episode.Id, now.Add(captionRetry(failures)), failures)
+		failures := check.failures + 1
+		_ = r.journal.chaptersChecked(
+			ctx, r.origin, episode.Id, now.Add(captionRetry(failures)), failures, check.published,
+		)
 		return false, err
 	case len(chapters) == 0:
-		return false, r.journal.chaptersChecked(ctx, r.origin, episode.Id, chaptersRecheck(now, time.Time{}), 0)
+		return false, r.journal.chaptersChecked(
+			ctx, r.origin, episode.Id, chaptersRecheck(now, check.published), 0, check.published,
+		)
 	}
-	return true, r.journal.chaptersChecked(ctx, r.origin, episode.Id, time.Time{}, 0)
+	return true, r.journal.chaptersChecked(ctx, r.origin, episode.Id, time.Time{}, 0, check.published)
+}
+
+// addCreatorChapters publishes the creator's chapters from the description
+// of a player response a transcript fill-in already has, for an episode
+// without chapters, sparing it the watch page.
+func (r *syncRun) addCreatorChapters(ctx context.Context, episode p.SyncEpisode, description string) {
+	chapters := creatorChapters(description)
+	if episode.Chapters || len(chapters) == 0 || r.api.JSON(
+		ctx,
+		http.MethodPut,
+		"/s/episodes/"+url.PathEscape(episode.Id),
+		p.UpdateEpisode{Chapters: &chapters},
+		nil,
+	) != nil {
+		return
+	}
+	r.described.Add(1)
+	_ = r.journal.chaptersChecked(ctx, r.origin, episode.Id, time.Time{}, 0, time.Time{})
 }
 
 // mediaChapters are the chapters to bake into prepared media.
@@ -290,7 +401,7 @@ func mediaChapters(chapters []p.EpisodeChapter) []packager.Chapter {
 func (db *Database) chapterChecks(ctx context.Context, origin string) (map[string]captionCheck, error) {
 	rows, err := db.readers.QueryContext(
 		context.WithoutCancel(ctx),
-		"SELECT episode_id, next_at, failures FROM chapter_checks WHERE origin IS ?",
+		"SELECT episode_id, next_at, failures, published_at FROM chapter_checks WHERE origin IS ?",
 		origin,
 	)
 	if err != nil {
@@ -300,39 +411,48 @@ func (db *Database) chapterChecks(ctx context.Context, origin string) (map[strin
 	checks := make(map[string]captionCheck)
 	for rows.Next() {
 		var episode string
-		var next sql.NullInt64
+		var next, published sql.NullInt64
 		check := captionCheck{asked: true}
-		if err := rows.Scan(&episode, &next, &check.failures); err != nil {
+		if err := rows.Scan(&episode, &next, &check.failures, &published); err != nil {
 			return nil, err
 		}
 		if next.Valid {
 			check.next = time.UnixMilli(next.Int64)
+		}
+		if published.Valid {
+			check.published = time.UnixMilli(published.Int64)
 		}
 		checks[episode] = check
 	}
 	return checks, rows.Err()
 }
 
-// chaptersChecked records when to ask next for the episode's chapters: never
-// when next is zero.
+// chaptersChecked records when to ask next for the episode's chapters, never
+// when next is zero, and when its video was published, if known.
 func (db *Database) chaptersChecked(
 	ctx context.Context,
 	origin, episode string,
 	next time.Time,
 	failures int,
+	published time.Time,
 ) error {
-	var at any
+	var at, publishedAt any
 	if !next.IsZero() {
 		at = next.UTC().UnixMilli()
 	}
+	if !published.IsZero() {
+		publishedAt = published.UTC().UnixMilli()
+	}
 	_, err := db.writer.ExecContext(
 		context.WithoutCancel(ctx),
-		"INSERT INTO chapter_checks VALUES (?,?,?,?) ON CONFLICT DO UPDATE SET "+
-			"next_at=excluded.next_at, failures=excluded.failures",
+		"INSERT INTO chapter_checks (origin,episode_id,next_at,failures,published_at) VALUES (?,?,?,?,?) "+
+			"ON CONFLICT DO UPDATE SET next_at=excluded.next_at, failures=excluded.failures, "+
+			"published_at=COALESCE(excluded.published_at, chapter_checks.published_at)",
 		origin,
 		episode,
 		at,
 		failures,
+		publishedAt,
 	)
 	return err
 }
