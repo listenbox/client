@@ -12,11 +12,11 @@ jobs:
     if: >-
       github.repository == 'listenbox/client' &&
       github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.head_sha == github.sha
+      github.event.workflow_run.conclusion == 'success'
     concurrency:
       group: desktop-release-version
       cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-24.04
     env:
       GH_TOKEN: ${{ github.token }}

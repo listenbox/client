@@ -45,8 +45,9 @@
 
 ## Releases
 
-- Standard CI runs on `master` pushes and pull requests. Successful CI for the
-  current `master` prepares an automatic patch release. Superseded CI is skipped.
+- Standard CI runs on `master` pushes and pull requests. Every push that passes
+  prepares an automatic patch release, whatever was pushed after it, unless a
+  newer release already contains it.
 - `automatic-release.yaml` serializes version allocation. `release-next.sh`
   chooses the next patch after the highest reserved numeric tag, updates VERSION
   in a release commit whose parent is the CI source, and creates

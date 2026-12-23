@@ -59,15 +59,14 @@ each component between 0 and 65535. Allocate a strictly greater version, update
 the version file and create the matching immutable `vX.Y.Z` tag. macOS
 compares `X.Y.Z`; Windows compares `X.Y.Z.0`. Display version is `X.Y.Z`;
 the source commit is provenance, never update ordering. Every target comes
-from the tagged commit. Master pushes run standard CI; successful CI for the
-current master automatically prepares a numbered patch release. Native builds
+from the tagged commit. Master pushes run standard CI; every push that passes
+automatically prepares a numbered patch release. Native builds
 run on pull requests, version tags and explicit tag dispatches. Pull request
 builds publish no stable release and receive no production secrets.
 
 `automatic-release.yaml` responds only to successful push CI in this repository
-on master. It serializes version allocation and checks that the CI source is
-still current before preparing and dispatching. A newer master update replaces
-an older candidate. `tools/release-next.sh` reserves the next patch after the
+on master. It serializes version allocation, and passes over a push only when a
+newer release already contains it. `tools/release-next.sh` reserves the next patch after the
 highest numeric tag, including tags for canceled or failed releases. It changes
 only VERSION in a release commit with the CI
 source as its parent and a `Source-commit` trailer. The source branch is not
