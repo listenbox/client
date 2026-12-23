@@ -96,12 +96,7 @@ func planVideoCopy(path string, maxHeight int) (videoCopy, error) {
 		return videoCopy{}, err
 	}
 	parameters := source.CodecParameters()
-	aspect := parameters.SampleAspectRatio()
-	width, height := parameters.Width(), parameters.Height()
-	if parameters.CodecID() != a.CodecIDH264 || int(parameters.Level()) > copiedMaximumLevel ||
-		parameters.PixelFormat() != a.PixelFormatYuv420P ||
-		aspect.Num() != aspect.Den() && aspect.Num() != 0 ||
-		height > maxHeight || width%2 != 0 || height%2 != 0 {
+	if !copyable(parameters, maxHeight) {
 		return videoCopy{}, nil
 	}
 	rate, fps, err := sourceVideoRate(source)
@@ -113,8 +108,18 @@ func planVideoCopy(path string, maxHeight int) (videoCopy, error) {
 		return videoCopy{}, err
 	}
 	copied := scan.plan()
-	copied.height = height
+	copied.height = parameters.Height()
 	return copied, nil
+}
+
+// copyable reports whether Apple takes a picture encoded like this as it is.
+func copyable(parameters *a.CodecParameters, maxHeight int) bool {
+	aspect := parameters.SampleAspectRatio()
+	squarePixels := aspect.Num() == aspect.Den() || aspect.Num() == 0
+	width, height := parameters.Width(), parameters.Height()
+	return parameters.CodecID() == a.CodecIDH264 && int(parameters.Level()) <= copiedMaximumLevel &&
+		parameters.PixelFormat() == a.PixelFormatYuv420P && squarePixels &&
+		height <= maxHeight && width%2 == 0 && height%2 == 0
 }
 
 // read scans every packet of the picture's stream.

@@ -68,11 +68,11 @@ type (
 		Video                          MediaStream
 		// Smaller is the rendition the packager copies under Video, nil when
 		// YouTube has none it can.
-		Smaller *MediaStream
-		Audio   *MediaStream
-		fallback                       []youtubei.Client
-		playback                       youtubei.VideoInfo
-		client                         youtubei.Client
+		Smaller  *MediaStream
+		Audio    *MediaStream
+		fallback []youtubei.Client
+		playback youtubei.VideoInfo
+		client   youtubei.Client
 	}
 )
 
@@ -538,7 +538,7 @@ func smallerVideo(videos []youtubei.Format, selected youtubei.Format) *youtubei.
 }
 
 func isH264(format youtubei.Format) bool { return strings.Contains(format.MimeType, "avc1.") }
-func isAAC(format youtubei.Format) bool { return strings.Contains(format.MimeType, "mp4a.40.") }
+func isAAC(format youtubei.Format) bool  { return strings.Contains(format.MimeType, "mp4a.40.") }
 
 func (yt *YouTube) stream(
 	ctx context.Context,

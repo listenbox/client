@@ -15,10 +15,9 @@ import (
 
 	"github.com/gofrs/flock"
 	"github.com/jonboulle/clockwork"
+	p "github.com/listenbox/client/crates/sync-engine/publicapi"
 	"github.com/tailscale/sqlite"
 	"golang.org/x/sync/errgroup"
-
-	p "github.com/listenbox/client/crates/sync-engine/publicapi"
 )
 
 func requireNoError(t *testing.T, err error) {

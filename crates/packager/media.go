@@ -19,6 +19,8 @@ import (
 type mediaOutput struct {
 	format *a.FormatContext
 	io     *a.IOContext
+	// open is set from the header to the trailer.
+	open bool
 }
 
 const (
@@ -64,8 +66,8 @@ const (
 	SourceAudioName   = "source-audio"
 	movflagsOption    = "movflags"
 	faststartFlag     = "+faststart"
-	directoryMode   = 0o700
-	fileMode        = 0o600
+	directoryMode     = 0o700
+	fileMode          = 0o600
 )
 
 func openMedia(path string) (*a.FormatContext, error) {
@@ -117,7 +119,18 @@ func newMediaOutput(path, format string) (*mediaOutput, error) {
 	return out, nil
 }
 
+// finish writes the trailer.
+func (out *mediaOutput) finish() error {
+	out.open = false
+	return out.format.WriteTrailer()
+}
+
 func (out *mediaOutput) close() {
+	if out.open {
+		// An HLS muxer closes its media file only here. Left open by packaging
+		// that stopped, Windows would not let the next attempt delete it.
+		_ = out.finish()
+	}
 	if out.io != nil {
 		_ = out.io.Close()
 	}
@@ -141,7 +154,11 @@ func writeMediaHeader(out *mediaOutput, values map[string]string) error {
 		return err
 	}
 	defer options.Free()
-	return out.format.WriteHeader(options)
+	if err := out.format.WriteHeader(options); err != nil {
+		return err
+	}
+	out.open = true
+	return nil
 }
 
 func addMediaStream(out *mediaOutput, source *a.Stream) (*a.Stream, error) {
@@ -415,7 +432,7 @@ func packageTrack(
 	if err := copyPackets(ctx, input, source, out, target); err != nil {
 		return "", err
 	}
-	return path, out.format.WriteTrailer()
+	return path, out.finish()
 }
 
 // videoCut is where a video rendition's segments are cut.
@@ -928,7 +945,7 @@ func remuxAudio(
 	if err := copyPackets(ctx, input, source, out, target); err != nil {
 		return err
 	}
-	if err := out.format.WriteTrailer(); err != nil {
+	if err := out.finish(); err != nil {
 		return err
 	}
 	return nil
@@ -1431,7 +1448,7 @@ func (p *videoPreparation) flush(ctx context.Context) error {
 		if err := v.drain(); err != nil {
 			return err
 		}
-		if err := v.output.format.WriteTrailer(); err != nil {
+		if err := v.output.finish(); err != nil {
 			return err
 		}
 	}
@@ -1783,7 +1800,7 @@ func (t *audioTranscoder) finish(ctx context.Context) error {
 	if err := t.drainEncoder(); err != nil {
 		return err
 	}
-	return t.out.format.WriteTrailer()
+	return t.out.finish()
 }
 
 func renditionBitrate(index, targetHeight, ceiling int) int64 {

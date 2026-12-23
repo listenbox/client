@@ -320,6 +320,25 @@ func TestCancelledPreparationDoesNotCreateOutput(t *testing.T) {
 	}
 }
 
+// An import paused while it packages starts over in the same directory. Windows
+// deletes the first attempt's files only once all of them are closed.
+func TestInterruptedPreparationStartsOver(t *testing.T) {
+	t.Parallel()
+	directory := prepareVideoFixture(t, false, false)
+	prepareAgain := func(ctx context.Context, progress func(float64)) error {
+		requireNoError(t, os.Remove(filepath.Join(directory, AudioName)))
+		requireNoError(t, os.RemoveAll(filepath.Join(directory, "hls")))
+		_, err := PrepareVideo(ctx, directory, false, 1080, "en", nil, nil, progress)
+		return err
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	if err := prepareAgain(ctx, func(float64) { cancel() }); !errors.Is(err, context.Canceled) {
+		t.Fatalf("interrupted packaging: %v", err)
+	}
+	requireNoError(t, prepareAgain(t.Context(), nil))
+}
+
 //nolint:cyclop,funlen // Verify every segment and finding returned by the independent platform validator.
 func validateLongGOP(t *testing.T, separate bool) {
 	t.Helper()
