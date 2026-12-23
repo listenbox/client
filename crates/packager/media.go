@@ -57,11 +57,13 @@ const (
 	// AudioName is the progressive audio file beside hls/.
 	AudioName = "audio.m4a"
 	// SourceVideoName and SourceAudioName are the inputs PrepareVideo reads
-	// from its directory.
-	SourceVideoName = "source-video"
-	SourceAudioName = "source-audio"
-	movflagsOption  = "movflags"
-	faststartFlag   = "+faststart"
+	// from its directory. SourceSmallerName, when it is there, is the same
+	// picture made smaller by whoever made SourceVideoName.
+	SourceVideoName   = "source-video"
+	SourceSmallerName = "source-smaller"
+	SourceAudioName   = "source-audio"
+	movflagsOption    = "movflags"
+	faststartFlag     = "+faststart"
 	directoryMode   = 0o700
 	fileMode        = 0o600
 )
@@ -676,7 +678,7 @@ func PrepareVideo(
 	if err := PrepareAudio(ctx, audioPath, preparedAudio, chapters, diagnostics); err != nil {
 		return 0, err
 	}
-	copied, err := planVideoCopy(videoPath)
+	copied, err := planVideoCopies(directory, maxHeight)
 	if err != nil {
 		return 0, err
 	}
@@ -709,7 +711,7 @@ func prepareVideo(
 	if err != nil {
 		return 0, err
 	}
-	decoder, err := newVideoDecoder(source)
+	decoder, err := newVideoDecoder(source, copied.smaller > 0)
 	if err != nil {
 		return 0, err
 	}
@@ -727,6 +729,9 @@ func prepareVideo(
 	}
 	defer preparation.close()
 	preparation.copied, preparation.progress = copied, progress
+	if copied.smaller > 0 {
+		preparation.heights = []int{copied.smaller, copied.height}
+	}
 	if err := preparation.createRenditions(ctx); err != nil {
 		return 0, err
 	}
@@ -1108,7 +1113,9 @@ func extendedBoxSize(file io.Reader) (int64, error) {
 	return int64(extended), nil
 }
 
-func newVideoDecoder(source *a.Stream) (*a.CodecContext, error) {
+// newVideoDecoder decodes the source picture: every frame of it or, for a seek
+// preview alone, only the frames others are made from.
+func newVideoDecoder(source *a.Stream, previewOnly bool) (*a.CodecContext, error) {
 	codec := a.FindDecoder(source.CodecParameters().CodecID())
 	if codec == nil {
 		return nil, errors.New("bundled video decoder unavailable")
@@ -1122,7 +1129,17 @@ func newVideoDecoder(source *a.Stream) (*a.CodecContext, error) {
 		return nil, err
 	}
 	decoder.SetThreadCount(videoThreadCount)
-	if err := decoder.Open(codec, nil); err != nil {
+	skipped := "default"
+	if previewOnly {
+		skipped = "noref"
+	}
+	options, err := mediaOptions(map[string]string{"skip_frame": skipped})
+	if err != nil {
+		decoder.Free()
+		return nil, err
+	}
+	defer options.Free()
+	if err := decoder.Open(codec, options); err != nil {
 		decoder.Free()
 		return nil, err
 	}
@@ -1217,7 +1234,7 @@ func (p *videoPreparation) createRenditions(ctx context.Context) error {
 	}
 	p.playlists = []string{p.audioPlaylist}
 	top := len(p.heights) - 1
-	p.copying = top > 0 && p.canCopyTop(p.heights[top])
+	p.copying = p.copied.segment > 0
 	cut := videoCut{segment: segmentSeconds}
 	if p.copying {
 		cut = videoCut{segment: p.copied.segment, keyframes: p.copied.keyframes}
@@ -1233,10 +1250,10 @@ func (p *videoPreparation) createRenditions(ctx context.Context) error {
 			return err
 		}
 		playlist := filepath.Join(root, "index.m3u8")
-		if p.copying && index == top {
+		if original := p.original(index); original != "" {
 			if _, err := packageTrack(
 				ctx,
-				p.videoPath,
+				original,
 				p.directory,
 				name,
 				a.MediaTypeVideo,
@@ -1251,6 +1268,18 @@ func (p *videoPreparation) createRenditions(ctx context.Context) error {
 		p.playlists = append(p.playlists, playlist)
 	}
 	return p.createSeek()
+}
+
+// original is the downloaded picture a rung copies, empty for one to encode.
+func (p *videoPreparation) original(rung int) string {
+	switch {
+	case p.copying && rung == len(p.heights)-1:
+		return p.videoPath
+	case p.copied.smaller > 0:
+		return filepath.Join(p.directory, SourceSmallerName)
+	default:
+		return ""
+	}
 }
 
 // encodeRung adds an encoder for one rung of the ladder.
@@ -1671,16 +1700,6 @@ func sourceVideoRate(source *a.Stream) (a.Rational, float64, error) {
 		rate = a.NewRational(maximumVideoFrameRate, 1)
 	}
 	return rate, fps, nil
-}
-
-// canCopyTop reports whether the top rung can be the source picture itself.
-func (p *videoPreparation) canCopyTop(targetHeight int) bool {
-	targetWidth := max(minimumVideoDimension, (p.width*targetHeight/p.height)&^1)
-	return p.copied.segment > 0 && p.decoder.CodecID() == a.CodecIDH264 &&
-		p.decoder.PixelFormat() == a.PixelFormatYuv420P &&
-		targetHeight == p.height &&
-		targetWidth == p.width &&
-		p.fps <= maximumVideoFrameRate
 }
 
 func (p *videoPreparation) appendSeekVariant(master *strings.Builder) error {

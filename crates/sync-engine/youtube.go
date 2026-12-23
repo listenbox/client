@@ -858,83 +858,95 @@ func (t *videoImport) download(ctx context.Context) (*Media, string, error) {
 	return media, "", nil
 }
 
-// undeclaredPictureShare is a video's picture's part of its download when
-// YouTube does not declare its streams' lengths.
-const undeclaredPictureShare = 0.95
+// A video's streams' parts of its download when YouTube does not declare their
+// lengths.
+const (
+	undeclaredVideoBytes   = 64
+	undeclaredSmallerBytes = 33
+	undeclaredAudioBytes   = 3
+)
 
-// pictureShare is the part of the download that is media's picture; its
-// audio, when it comes apart, is the rest.
-func (media *Media) pictureShare() float64 {
-	switch {
-	case media.Audio == nil:
-		return 1
-	case media.Video.bytes > 0 && media.Audio.bytes > 0:
-		return float64(media.Video.bytes) / float64(media.Video.bytes+media.Audio.bytes)
-	default:
-		return undeclaredPictureShare
+// mediaPart is one stream of an episode and the file it is saved as.
+type mediaPart struct {
+	stream *MediaStream
+	name   string
+	// bytes weighs the stream against the episode's others.
+	bytes float64
+}
+
+// parts are the streams to download, in order. A picture taller than the plan
+// delivers is encoded, so nothing smaller is copied under it.
+func (t *videoImport) parts(media *Media) []mediaPart {
+	if t.audio {
+		if media.Audio != nil {
+			return []mediaPart{{media.Audio, packager.SourceAudioName, 1}}
+		}
+		return []mediaPart{{&media.Video, packager.SourceAudioName, 1}}
 	}
+	parts := []mediaPart{{&media.Video, packager.SourceVideoName, undeclaredVideoBytes}}
+	if media.Audio != nil {
+		parts = append(parts, mediaPart{media.Audio, packager.SourceAudioName, undeclaredAudioBytes})
+	}
+	if media.Smaller != nil && media.Video.height <= t.maxHeight {
+		parts = append(parts, mediaPart{media.Smaller, packager.SourceSmallerName, undeclaredSmallerBytes})
+	}
+	if !slices.ContainsFunc(parts, func(part mediaPart) bool { return part.stream.bytes <= 0 }) {
+		for i := range parts {
+			parts[i].bytes = float64(parts[i].stream.bytes)
+		}
+	}
+	return parts
+}
+
+// downloadParts downloads media's streams, and returns the one that failed. An
+// episode does without a smaller picture YouTube refuses: the packager makes it.
+func (t *videoImport) downloadParts(ctx context.Context, media *Media) (*MediaStream, error) {
+	parts := t.parts(media)
+	isSmaller := func(part mediaPart) bool { return part.name == packager.SourceSmallerName }
+	if !slices.ContainsFunc(parts, isSmaller) {
+		// Another attempt may have saved one, and the packager would use it.
+		if err := os.RemoveAll(filepath.Join(t.directory, packager.SourceSmallerName)); err != nil {
+			return nil, err
+		}
+	}
+	total := 0.0
+	for _, part := range parts {
+		total += part.bytes
+	}
+	done := 0.0
+	for _, part := range parts {
+		t.engine.Downloads.beginStream(t.id, streamSpan{from: done / total, width: part.bytes / total})
+		done += part.bytes
+		path := filepath.Join(t.directory, part.name)
+		err := t.api.download(ctx, *part.stream, path, t.engine.Downloads, t.id, t.journal, t.operation)
+		if isSmaller(part) && errors.Is(err, ErrMediaUnavailable) && ctx.Err() == nil {
+			err = os.RemoveAll(path)
+		}
+		if err != nil {
+			return part.stream, err
+		}
+	}
+	return nil, nil
 }
 
 func (t *videoImport) downloadMedia(ctx context.Context, media *Media) error {
-	var err error
 	for {
-		stream := &media.Video
-		if t.audio {
-			if media.Audio != nil {
-				stream = media.Audio
-			}
-			t.engine.Downloads.beginStream(t.id, streamSpan{width: 1})
-			err = t.api.download(
-				ctx,
-				*stream,
-				filepath.Join(t.directory, packager.SourceAudioName),
-				t.engine.Downloads,
-				t.id,
-				t.journal,
-				t.operation,
-			)
-		} else {
-			picture := media.pictureShare()
-			t.engine.Downloads.beginStream(t.id, streamSpan{width: picture})
-			err = t.api.download(
-				ctx,
-				media.Video,
-				filepath.Join(t.directory, packager.SourceVideoName),
-				t.engine.Downloads,
-				t.id,
-				t.journal,
-				t.operation,
-			)
-			if err == nil && media.Audio != nil {
-				stream = media.Audio
-				t.engine.Downloads.beginStream(t.id, streamSpan{from: picture, width: 1 - picture})
-				err = t.api.download(
-					ctx,
-					*media.Audio,
-					filepath.Join(t.directory, packager.SourceAudioName),
-					t.engine.Downloads,
-					t.id,
-					t.journal,
-					t.operation,
-				)
-			}
+		refused, err := t.downloadParts(ctx, media)
+		if err == nil {
+			t.engine.Downloads.advance(t.id, DownloadStage(), 1)
+			return nil
 		}
 		if !errors.Is(err, ErrMediaUnavailable) || ctx.Err() != nil {
-			break
+			return err
 		}
-		fallback, fallbackErr := t.youtube.FallbackMedia(ctx, t.video.ID, media, stream)
+		fallback, fallbackErr := t.youtube.FallbackMedia(ctx, t.video.ID, media, refused)
 		if fallbackErr != nil {
-			err = fallbackErr
-			break
+			return fallbackErr
 		}
 		if !fallback {
-			break
+			return err
 		}
 	}
-	if err == nil {
-		t.engine.Downloads.advance(t.id, DownloadStage(), 1)
-	}
-	return err
 }
 
 // preparationDiagnostics shows how media was prepared, except in releases.

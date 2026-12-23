@@ -57,6 +57,7 @@ type (
 	MediaStream struct {
 		URL, UserAgent, Identity string
 		handle                   int
+		height                   int // the picture's, 0 for audio
 		// bytes is the length YouTube declares, 0 when it does not.
 		bytes int64
 	}
@@ -65,7 +66,10 @@ type (
 		PublishedAt, EstimatedSeconds  int64
 		DurationSeconds                *int64
 		Video                          MediaStream
-		Audio                          *MediaStream
+		// Smaller is the rendition the packager copies under Video, nil when
+		// YouTube has none it can.
+		Smaller *MediaStream
+		Audio   *MediaStream
 		fallback                       []youtubei.Client
 		playback                       youtubei.VideoInfo
 		client                         youtubei.Client
@@ -291,7 +295,7 @@ func (yt *YouTube) Media(ctx context.Context, id, collection string) (*Media, st
 	if reason != "" {
 		return nil, "", fmt.Errorf("YouTube playback failed for %s: %s", id, reason)
 	}
-	video, audio, err := yt.selectStreams(
+	streams, err := yt.selectStreams(
 		ctx,
 		id,
 		playback.Formats,
@@ -306,7 +310,7 @@ func (yt *YouTube) Media(ctx context.Context, id, collection string) (*Media, st
 	if err != nil {
 		return nil, "", err
 	}
-	return resolvedMedia(metadata, playback, id, published, video, audio, client), "", nil
+	return resolvedMedia(metadata, playback, id, published, streams, client), "", nil
 }
 
 func (yt *YouTube) FallbackMedia(ctx context.Context, id string, media *Media, refused *MediaStream) (bool, error) {
@@ -328,11 +332,11 @@ func (yt *YouTube) FallbackMedia(ctx context.Context, id string, media *Media, r
 			value := float64(*media.DurationSeconds)
 			duration = &value
 		}
-		video, audio, err := yt.selectStreams(ctx, id, info.Formats, info.CPN, duration, client)
+		streams, err := yt.selectStreams(ctx, id, info.Formats, info.CPN, duration, client)
 		if err != nil {
 			return false, err
 		}
-		media.Video, media.Audio = video, audio
+		media.Video, media.Smaller, media.Audio = streams.video, streams.smaller, streams.audio
 		media.playback, media.client = info, client
 		return true, nil
 	}
@@ -442,6 +446,13 @@ func (yt *YouTube) unavailable(
 	return info, "", *yt.limited.Load()
 }
 
+// mediaStreams are the streams an episode is made from: audio is nil when the
+// video carries it, smaller when there is no rendition to copy under it.
+type mediaStreams struct {
+	video          MediaStream
+	smaller, audio *MediaStream
+}
+
 func (yt *YouTube) selectStreams(
 	ctx context.Context,
 	id string,
@@ -449,16 +460,16 @@ func (yt *YouTube) selectStreams(
 	cpn string,
 	duration *float64,
 	client youtubei.Client,
-) (MediaStream, *MediaStream, error) {
+) (mediaStreams, error) {
 	usable, err := usableFormats(formats)
 	if err != nil {
-		return MediaStream{}, nil, err
+		return mediaStreams{}, err
 	}
 	audio := preferredAudio(usable)
 	selection := streamSelection{audio: audio, duration: duration}
 	videos, err := supportedVideos(usable, audio)
 	if err != nil {
-		return MediaStream{}, nil, err
+		return mediaStreams{}, err
 	}
 	sort.Slice(videos, func(i, j int) bool { return selection.prefer(videos[i], videos[j]) })
 	selected := videos[0]
@@ -481,16 +492,52 @@ func (yt *YouTube) selectStreams(
 			audioInfo.HasVideo,
 		)
 	}
-	video, err := yt.stream(ctx, selected, cpn, client)
-	if err != nil {
-		return video, nil, err
+	var streams mediaStreams
+	if streams.video, err = yt.stream(ctx, selected, cpn, client); err != nil {
+		return mediaStreams{}, err
 	}
-	if selectedAudio == nil {
-		return video, nil, nil
+	if smaller := smallerVideo(videos, selected); smaller != nil {
+		stream, err := yt.stream(ctx, *smaller, cpn, client)
+		if err != nil {
+			return mediaStreams{}, err
+		}
+		streams.smaller = &stream
 	}
-	resolved, err := yt.stream(ctx, *selectedAudio, cpn, client)
-	return video, &resolved, err
+	if selectedAudio != nil {
+		stream, err := yt.stream(ctx, *selectedAudio, cpn, client)
+		if err != nil {
+			return mediaStreams{}, err
+		}
+		streams.audio = &stream
+	}
+	return streams, nil
 }
+
+// smallerVideo is the rendition to copy under the selected one: the nearest to
+// two thirds of its height, as 720p is to 1080p. YouTube cuts all of a video's
+// H.264 pictures at the same moments, so players can switch between two of
+// them as they are. Nil when the selected picture has to be encoded anyway, or
+// has nothing under it.
+func smallerVideo(videos []youtubei.Format, selected youtubei.Format) *youtubei.Format {
+	if !isH264(selected) {
+		return nil
+	}
+	wanted := *selected.Height * 2 / 3 //nolint:mnd // Two thirds, as the comment above says.
+	var smaller *youtubei.Format
+	for i := range videos {
+		format := &videos[i]
+		if !isH264(*format) || format.HasAudio || *format.Height >= *selected.Height ||
+			streamFPS(*format) != streamFPS(selected) {
+			continue
+		}
+		if smaller == nil || math.Abs(*format.Height-wanted) < math.Abs(*smaller.Height-wanted) {
+			smaller = format
+		}
+	}
+	return smaller
+}
+
+func isH264(format youtubei.Format) bool { return strings.Contains(format.MimeType, "avc1.") }
 func isAAC(format youtubei.Format) bool { return strings.Contains(format.MimeType, "mp4a.40.") }
 
 func (yt *YouTube) stream(
@@ -529,11 +576,16 @@ func (yt *YouTube) stream(
 	if tags := query.Get("xtags"); tags != "" {
 		identity += ":" + tags
 	}
+	height := 0
+	if format.Height != nil {
+		height = int(*format.Height)
+	}
 	return MediaStream{
 		URL:       u.String(),
 		UserAgent: agent,
 		Identity:  identity,
 		handle:    format.Handle,
+		height:    height,
 		bytes:     bytes,
 	}, nil
 }
@@ -951,8 +1003,7 @@ func resolvedMedia(
 	playback youtubei.VideoInfo,
 	id string,
 	published time.Time,
-	video MediaStream,
-	audio *MediaStream,
+	streams mediaStreams,
 	client youtubei.Client,
 ) *Media {
 	media := &Media{
@@ -960,8 +1011,9 @@ func resolvedMedia(
 		Description: metadata.BasicInfo.ShortDescription,
 		ArtworkURL:  thumbnailURL(metadata.BasicInfo.Thumbnail),
 		PublishedAt: published.UTC().UnixMilli(),
-		Video:       video,
-		Audio:       audio,
+		Video:       streams.video,
+		Smaller:     streams.smaller,
+		Audio:       streams.audio,
 		playback:    playback,
 		client:      client,
 	}

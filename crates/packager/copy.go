@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -14,9 +16,12 @@ import (
 
 // A YouTube video is H.264 with a keyframe at most about five seconds after
 // the last. Cut at those keyframes, its picture is already the HLS Apple asks
-// for, so the top rung copies it instead of encoding it again. The lower rungs
-// put their keyframes where it has them, so every rung cuts the same segments,
-// and the packager checks that they did before it keeps the copy.
+// for, so the top rung copies it instead of encoding it again. YouTube puts the
+// keyframes of a video's smaller pictures at the same moments, so the rung under
+// it is copied too when one was downloaded, and only the seek preview is left to
+// encode. Otherwise the lower rungs are encoded with keyframes where the copied
+// picture has them. Either way every rung cuts the same segments, and the
+// packager checks that they did before it keeps the copy.
 
 const (
 	// Segments shorter than 8.5 seconds keep EXT-X-TARGETDURATION at eight or
@@ -48,13 +53,39 @@ type videoCopy struct {
 	keyframes []int64
 	// bitrate is the source picture's average bits per second.
 	bitrate int64
+	// height is the source picture's.
+	height int
+	// smaller is the height of the downloaded picture the rung under the top
+	// copies, 0 when that rung is encoded.
+	smaller int
+}
+
+// planVideoCopies plans what a directory's downloaded pictures give the
+// package as they are.
+func planVideoCopies(directory string, maxHeight int) (videoCopy, error) {
+	copied, err := planVideoCopy(filepath.Join(directory, SourceVideoName), maxHeight)
+	if err != nil || copied.segment == 0 {
+		return copied, err
+	}
+	path := filepath.Join(directory, SourceSmallerName)
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		return copied, nil
+	}
+	smaller, err := planVideoCopy(path, copied.height-1)
+	if err != nil {
+		return videoCopy{}, err
+	}
+	if smaller.segment == copied.segment && slices.Equal(smaller.keyframes, copied.keyframes) {
+		copied.smaller = smaller.height
+	}
+	return copied, nil
 }
 
 // planVideoCopy reads the source picture's packets, without decoding them, and
 // picks the longest segment length whose cuts at its own keyframes keep every
-// segment under copiedSegmentLimit. A picture Apple would not take as it is, or one
-// no length cuts short enough, is encoded.
-func planVideoCopy(path string) (videoCopy, error) {
+// segment under copiedSegmentLimit. A picture Apple would not take as it is, one
+// taller than maxHeight, or one no length cuts short enough, is encoded.
+func planVideoCopy(path string, maxHeight int) (videoCopy, error) {
 	input, err := openMedia(path)
 	if err != nil {
 		return videoCopy{}, err
@@ -66,8 +97,11 @@ func planVideoCopy(path string) (videoCopy, error) {
 	}
 	parameters := source.CodecParameters()
 	aspect := parameters.SampleAspectRatio()
+	width, height := parameters.Width(), parameters.Height()
 	if parameters.CodecID() != a.CodecIDH264 || int(parameters.Level()) > copiedMaximumLevel ||
-		aspect.Num() != aspect.Den() && aspect.Num() != 0 {
+		parameters.PixelFormat() != a.PixelFormatYuv420P ||
+		aspect.Num() != aspect.Den() && aspect.Num() != 0 ||
+		height > maxHeight || width%2 != 0 || height%2 != 0 {
 		return videoCopy{}, nil
 	}
 	rate, fps, err := sourceVideoRate(source)
@@ -78,7 +112,9 @@ func planVideoCopy(path string) (videoCopy, error) {
 	if err := scan.read(input, source.Index()); err != nil {
 		return videoCopy{}, err
 	}
-	return scan.plan(), nil
+	copied := scan.plan()
+	copied.height = height
+	return copied, nil
 }
 
 // read scans every packet of the picture's stream.
