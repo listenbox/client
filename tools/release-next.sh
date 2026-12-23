@@ -11,11 +11,7 @@ if ! git diff --quiet || ! git diff --cached --quiet; then
   exit 1
 fi
 
-git fetch --no-recurse-submodules origin master --tags
-if [[ "$source_commit" != "$(git rev-parse origin/master)" ]]; then
-  echo 'Skipping CI for a superseded master update.'
-  exit 0
-fi
+git fetch --no-recurse-submodules origin --tags
 
 stable_key() {
   local major minor patch
@@ -60,6 +56,12 @@ while IFS= read -r tag; do
     latest_key="$key"
   fi
 done <<< "$tags"
+# A newer push whose checks ended first has the lower version, and has this
+# push's changes too: releasing this one after it would take them back.
+if [[ -n "$(git tag --list 'v*' --contains "$source_commit")" ]]; then
+  echo 'Skipping a push that a newer release already contains.'
+  exit 0
+fi
 
 next_version="$base_version"
 if [[ -n "$latest_key" && ( "$base_key" < "$latest_key" || "$base_key" == "$latest_key" ) ]]; then

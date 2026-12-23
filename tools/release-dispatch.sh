@@ -16,12 +16,6 @@ if [[ "$tagged_commit" != "$source_commit" ]] &&
   echo 'Release tag does not belong to the requested CI source.' >&2
   exit 1
 fi
-git fetch --no-recurse-submodules origin master
-if [[ "$source_commit" != "$(git rev-parse origin/master)" ]]; then
-  echo 'Skipping a release superseded during preparation.'
-  exit 0
-fi
-
 git push origin "refs/tags/$release_tag"
 repository='listenbox/client'
 if response="$(gh api --include "repos/$repository/releases/tags/$release_tag" --jq .draft)"; then

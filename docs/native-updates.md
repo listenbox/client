@@ -79,13 +79,11 @@ version, then continues patch bumps. Every component must remain at most 65535.
 `tools/release-dispatch.sh` pushes only that tag, skips already published
 releases, and dispatches `release.yaml` at the tag. Explicit dispatch is required
 because tag pushes using GitHub's built-in token do not trigger another workflow.
-The next passing master update cancels unfinished native build jobs. Publication
-has a separate serialized queue and is allowed to finish. Canceled tags
-are never reused; patch numbers may have gaps, and partial drafts remain
-unpublished. A CI failure leaves the previous release available.
-The native identity job also checks the source through `release-validate.sh`;
-a queued tag whose source is no longer master is skipped before joining the
-platform cancellation groups.
+A newer push cancels none of this: releases build side by side and publish one
+at a time. Tags are never reused; patch numbers may have gaps, and partial
+drafts remain unpublished. A CI failure leaves the previous release available.
+The native identity job also checks the version through `release-validate.sh`:
+once a newer release is out, an older tag is neither built nor published.
 
 Windows PR jobs compile the native updater, verify DLL loading and
 compile the same per-user installer as stable releases. Their

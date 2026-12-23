@@ -133,7 +133,7 @@ async function api(endpoint, method = 'GET', body, allowMissing = false) {
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
   if (response.status === 404 && allowMissing) return null;
-  if (!response.ok) throw new Error(`GitHub ${method} ${endpoint}: ${response.status}`);
+  if (!response.ok) throw new Error(`GitHub ${method} ${endpoint}: ${response.status} ${await response.text()}`);
   return response.json();
 }
 
@@ -170,10 +170,12 @@ async function publish(directory) {
   let existing = await api(`releases/tags/${release.tag}`, 'GET', undefined, true);
   const notes = `Listenbox ${release.version}\n\nDeveloper ID signed and notarized macOS Apple Silicon DMG; Windows x64 and native ARM64 per-user installers. Sparkle and WinSparkle verify Ed25519 signatures for in-app updates on all platforms.\n\nWindows installers do not yet have an Authenticode publisher certificate and may show a SmartScreen warning.\n\nSource commit: ${release.commit}.\n\nExisting builds without an updater require manual installation. Portable Windows users: close Listenbox and run the matching Setup EXE; the existing profile is retained.\n`;
   if (!existing) {
-    existing = await api('releases', 'POST', { tag_name: release.tag, target_commitish: release.commit,
+    // The tag already names the commit. Naming it here too makes GitHub refuse
+    // the release once a newer push has changed a workflow file on master.
+    existing = await api('releases', 'POST', { tag_name: release.tag,
       name: `Listenbox Desktop ${release.version}`, body: notes, draft: true, prerelease: false, make_latest: 'false' });
   }
-  if (existing.target_commitish !== release.commit || existing.prerelease || existing.body !== notes) {
+  if (existing.prerelease || existing.body !== notes) {
     throw new Error('Existing release has conflicting identity or notes.');
   }
   const staging = await mkdtemp(path.join(tmpdir(), 'listenbox-release-'));
