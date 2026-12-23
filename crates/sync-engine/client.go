@@ -79,7 +79,7 @@ func (c *Client) API(ctx context.Context) (*API, error) {
 	}
 	api, err := NewAPIWithClients(c.Config, c.http, c.upload)
 	if err == nil {
-		api.Clock, api.youtubeJS = c.Engine.clock, c.youtubeJS
+		api.Clock, api.youtubeJS, api.slugs = c.Engine.clock, c.youtubeJS, c.Engine.slugs
 	}
 	return api, err
 }
@@ -127,6 +127,7 @@ func (c *Client) Catalog(ctx context.Context) (Catalog, error) {
 		if err := api.JSON(groupCtx, "GET", "/s/shows", nil, &shows); err != nil {
 			return err
 		}
+		c.Engine.slugs.learn(shows...)
 		for _, show := range shows {
 			// Connecting a destination links the show too: a publishing show
 			// belongs here only if a desktop app has imported it before.
@@ -148,6 +149,7 @@ func (c *Client) Catalog(ctx context.Context) (Catalog, error) {
 		}
 	}
 	c.saveCatalog(ctx, catalog)
+	c.adoptShows(ctx, catalog.Shows)
 	return catalog, nil
 }
 
@@ -157,14 +159,20 @@ func PublishesToYouTube(show p.Show) bool {
 	return show.Youtube.DestinationStatus == p.YouTubeDestinationStatusActive
 }
 
-func (c *Client) Episodes(ctx context.Context, slug string) ([]p.EpisodeListItem, error) {
+// Episodes lists the episodes of the podcast with this ID.
+func (c *Client) Episodes(ctx context.Context, show string) ([]p.EpisodeListItem, error) {
 	api, err := c.API(ctx)
 	if err != nil {
 		return nil, err
 	}
-	episodes, err := api.Episodes(ctx, slug, maximumEpisodePageSize)
+	var episodes []p.EpisodeListItem
+	err = api.forShow(ctx, show, func(slug string) error {
+		var listErr error
+		episodes, listErr = api.Episodes(ctx, slug, maximumEpisodePageSize)
+		return listErr
+	})
 	if err == nil {
-		c.saveEpisodes(ctx, slug, episodes)
+		c.saveEpisodes(ctx, show, episodes)
 	}
 	return episodes, err
 }
@@ -199,7 +207,7 @@ func (api *API) Episodes(ctx context.Context, slug string, limit int) ([]p.Episo
 	}
 }
 
-func (c *Client) SyncState(ctx context.Context, slug string) (SyncState, error) {
+func (c *Client) SyncState(ctx context.Context, show string) (SyncState, error) {
 	var state SyncState
 	if !c.HasCredentials() {
 		return state, ErrAuthentication
@@ -208,11 +216,11 @@ func (c *Client) SyncState(ctx context.Context, slug string) (SyncState, error) 
 	if err != nil {
 		return state, err
 	}
-	state.Items, err = db.Items(ctx, c.Config.APIOrigin, slug)
+	state.Items, err = db.Items(ctx, c.Config.APIOrigin, show)
 	if err != nil {
 		return state, err
 	}
-	state.LastSynced, err = db.LastSynced(ctx, c.Config.APIOrigin, slug)
+	state.LastSynced, err = db.LastSynced(ctx, c.Config.APIOrigin, show)
 	return state, err
 }
 
@@ -241,12 +249,13 @@ func (c *Client) SourceVideos(ctx context.Context, show p.Show) (int, error) {
 	return c.Engine.SourceVideos(ctx, api, show)
 }
 
-func (c *Client) Sync(ctx context.Context, slug string) (Report, error) {
+// Sync syncs the podcast with this ID with its YouTube source.
+func (c *Client) Sync(ctx context.Context, show string) (Report, error) {
 	api, err := c.API(ctx)
 	if err != nil {
 		return Report{}, err
 	}
-	return c.Engine.Once(ctx, api, slug)
+	return c.Engine.Once(ctx, api, show)
 }
 
 func (c *Client) SyncYouTube(
@@ -338,10 +347,10 @@ func (c *Client) syncYouTubeShow(
 	api *API,
 	candidate p.Show,
 ) (Report, []Download, error) {
-	report, err := c.Engine.Once(ctx, api, candidate.Slug)
+	report, err := c.Engine.Once(ctx, api, candidate.Id)
 	var items []Download
 	for _, item := range c.Engine.Downloads.Snapshot() {
-		if item.SourceID == candidate.Slug &&
+		if item.SourceID == candidate.Id &&
 			(item.Phase == Failed() || item.Phase == Skipped()) {
 			items = append(items, item)
 		}
@@ -360,6 +369,7 @@ func youtubeSyncShows(ctx context.Context, api *API, show string) ([]p.Show, err
 	); err != nil {
 		return nil, err
 	}
+	api.slugs.learn(listed...)
 	var shows []p.Show
 	for _, candidate := range listed {
 		if (show != "" && candidate.Slug == show) ||

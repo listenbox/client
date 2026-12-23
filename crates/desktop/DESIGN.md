@@ -215,7 +215,7 @@ hierarchy comes from type weight, rules and position, not containers.
 An untinted grey ramp with a single periwinkle signal and two state hues.
 
 ### Primary
-- **Signal Periwinkle** (periwinkle): the activity color in the light appearance. The syncing dot in a podcast row and beside an in-progress episode's state, the 2-DIP progress fill, the focus ring, and selected text at 20% alpha. Nothing else takes it.
+- **Signal Periwinkle** (periwinkle): the activity color in the light appearance. The syncing dot in a podcast row, the 2-DIP fill of a sync's and an episode's progress while it moves, the focus ring, and selected text at 20% alpha. Nothing else takes it.
 - **Signal Periwinkle on Ink** (periwinkle-on-ink): the same role in the dark appearance, lightened so it reads on ink; selected text takes it at 32% alpha.
 
 ### Neutral (light appearance)
@@ -314,7 +314,7 @@ Small corners stepped by size: 6 DIPs for every control, row and menu item and s
 
 ### Navigation (sidebar library)
 - Podcast rows: 30-DIP cover, 13/600 title, 12/400 status line. Hover is Hover Grey, selected is Selection Grey.
-- Status line: "N episodes" in Soft Graphite; "Syncing · 3 of 8", then "Transcripts · 120 of 349" or "Chapters · 4 of 9" once the imports are in, led by the periwinkle dot; "Couldn't sync" and "N not imported" in danger text; "Paused", "Syncing in another app" and "Publishing to YouTube" in Faint Graphite.
+- Status line: "N episodes" in Soft Graphite; "Syncing · 18%", then "Transcripts · 120 of 349" or "Chapters · 4 of 9" once the imports are in, led by the periwinkle dot; "Couldn't sync" and "N not imported" in danger text; "Paused", "Syncing in another app" and "Publishing to YouTube" in Faint Graphite.
 - Option + Up/Down (Alt elsewhere) moves through the visible podcasts.
 
 ### Team switcher menu
@@ -327,10 +327,10 @@ A ghost trigger with the team name and plan badge. The panel floats (280 DIPs wi
 Four equal labelled cells (Episodes, Format, Latest, Checked) between top and bottom Control Edge rules, with vertical hairlines between cells. Each cell is a 12/500 Faint Graphite label over a 16/600 tabular figure, padded 12 by 16; the first cell is flush with the content's edge.
 
 ### Sync sentence (signature)
-One 13/600 sentence of sync status with a 12/400 Faint Graphite detail under it and its action (Pause, Resume, Sync now) at the end, flat on the pane. While a sync runs, a 2-DIP periwinkle progress line on a well track spans the width beneath it; it slides when the total is not known yet. Once the imports are in, the detail and the line follow the episodes asked for their transcripts, then their chapters ("Adding transcripts · 120 of 349"), so a long pass never rests on a full line. When idle, the sentence says what happens next, not when YouTube was last checked; the facts strip already says that. A podcast another Listenbox app on this computer is syncing says so quietly; that is not a failure.
+One 13/600 sentence of sync status with a 12/400 Faint Graphite detail under it and its action (Pause, Resume, Sync now) at the end, flat on the pane. While a sync runs, a 2-DIP periwinkle progress line on a well track spans the width beneath it; it slides when the total is not known yet. The detail says how many episodes are on Listenbox, how much of all the work is done and how long the rest takes ("4 of 57 imported · 18% · about 3 hours left"). The percentage and the line weigh every episode by its length and each of its stages (download, preparation, upload) by the time it usually takes, so both move from the first minute, long before an episode lands; under ten percent it keeps a tenth. The time left stays "estimating time left" until the stage that usually takes the longest has been timed, and reads "at least" while another has not: never show a time the sync has not measured. Under the line, a 12/400 Faint Graphite line names what moves right now, stage by stage ("6 downloading at 13 MB/s · 2 preparing · 1 uploading at 4.2 MB/s · 9 waiting"). A paused sync keeps its count, percentage and line, in Faint Graphite. Once the imports are in, the detail and the line follow the episodes asked for their transcripts, then their chapters ("Adding transcripts · 120 of 349"), so a long pass never rests on a full line. When idle, the sentence says what happens next, not when YouTube was last checked; the facts strip already says that. A podcast another Listenbox app on this computer is syncing says so quietly; that is not a failure.
 
 ### Episode table (signature)
-A flat table under the Episodes heading: Title (growing), Released (128 DIPs), Duration (72, end-aligned, tabular), 16-DIP gaps, sentence-case 12/500 column headers above a Control Edge rule. Rows are 13/400 titles padded 10 vertically, ruled from the row above in the row-hairline grey. When more than one group exists, rows group under 12/500 Faint Graphite labels in this order: **In progress**, **Not imported**, **Imported**. A recording on its way shows its state in the Released column (Uploading · 63%, Preparing, Queued) in Soft Graphite; moving states lead with the periwinkle dot. The Not imported filter and Retry imports appear only while failed or skipped items exist.
+A flat table under the Episodes heading: Title (growing), Released (136 DIPs), Duration (72, end-aligned, tabular), 16-DIP gaps, sentence-case 12/500 column headers above a Control Edge rule. Rows are 13/400 titles padded 10 vertically, ruled from the row above in the row-hairline grey. When more than one group exists, rows group under 12/500 Faint Graphite labels in this order: **In progress**, **Queued**, **Not imported**, **Imported**, each with its count ("Queued · 50"), so what moves is on screen however long the queue is. A recording on its way shows its state in the Released column in Soft Graphite with how far that stage is (Downloading · 42%, Preparing · 64%, Uploading · 35%, Waiting to prepare), over a 2-DIP line in three equal parts, 2 DIPs apart: downloaded, prepared, uploaded. The line is periwinkle while the recording moves and Faint Graphite while it waits or is paused; a recording not started has none. An imported episode joins Imported as soon as it lands, not when the sync ends. The Not imported filter and Retry imports appear only while failed or skipped items exist.
 
 ### Notices
 An inline failure notice is a danger-tinted fill (7%) with 8-DIP corners and danger text, above the form or podcast it concerns: a podcast's sync failure shows on that podcast's page only. The quit notice is a centered, nonblocking floating sheet (12-DIP corners, 280 wide, Float shadow) that never dims the window.
@@ -343,7 +343,7 @@ An inline failure notice is a danger-tinted fill (7%) with 8-DIP corners and dan
 - **Do** keep text and placeholders at 4.5:1 or more and the focus ring at 3:1 or more against what they sit on, in both appearances and in hover, pressed, selected and focus states.
 - **Do** follow the system light/dark appearance with the full ink palette.
 - **Do** keep user content on the interface's start edge for mixed scripts and right-to-left titles.
-- **Do** show the periwinkle dot beside a moving episode's state and a syncing podcast's status, and nowhere else.
+- **Do** show the periwinkle dot beside a syncing podcast's status, and nowhere else; an episode's stage line shows its own movement.
 - **Do** keep one solid near-black primary per screen and make every other action a ghost or quiet button.
 
 ### Don't:

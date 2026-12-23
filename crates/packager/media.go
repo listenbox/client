@@ -50,6 +50,7 @@ const (
 	videoBitrate2160p     = 16000000
 	bitsPerByte           = 8
 	openingSeconds        = 60 // shortest opening the declared average covers
+	progressStep          = 0.001
 )
 
 const (
@@ -645,6 +646,10 @@ func (v *videoEncoder) accept(ctx context.Context, frame *a.Frame) error {
 	return v.sendPrevious()
 }
 
+// PrepareVideo packages a directory's downloaded picture and audio as HLS and
+// audio.m4a, and returns the episode's length in seconds. progress, when not
+// nil, gets the share of the picture encoded so far, from 0 to 1; encoding is
+// nearly all of the time it takes.
 func PrepareVideo(
 	ctx context.Context,
 	directory string,
@@ -653,6 +658,7 @@ func PrepareVideo(
 	language string,
 	chapters []Chapter,
 	diagnostics io.Writer,
+	progress func(float64),
 ) (int64, error) {
 	if maxHeight < 2 || maxHeight > 2160 {
 		return 0, fmt.Errorf("invalid video delivery ceiling %d", maxHeight)
@@ -674,14 +680,14 @@ func PrepareVideo(
 	if err != nil {
 		return 0, err
 	}
-	duration, err := prepareVideo(ctx, directory, maxHeight, language, copied)
+	duration, err := prepareVideo(ctx, directory, maxHeight, language, copied, progress)
 	if errors.Is(err, errUnalignedCopy) {
 		// The encoded rungs did not line up with the copied picture: encode
 		// every rung, from an empty package.
 		if err := os.RemoveAll(filepath.Join(directory, "hls")); err != nil {
 			return 0, err
 		}
-		duration, err = prepareVideo(ctx, directory, maxHeight, language, videoCopy{})
+		duration, err = prepareVideo(ctx, directory, maxHeight, language, videoCopy{}, progress)
 	}
 	return duration, err
 }
@@ -692,6 +698,7 @@ func prepareVideo(
 	maxHeight int,
 	language string,
 	copied videoCopy,
+	progress func(float64),
 ) (int64, error) {
 	input, err := openMedia(filepath.Join(directory, SourceVideoName))
 	if err != nil {
@@ -719,7 +726,7 @@ func prepareVideo(
 		return 0, err
 	}
 	defer preparation.close()
-	preparation.copied = copied
+	preparation.copied, preparation.progress = copied, progress
 	if err := preparation.createRenditions(ctx); err != nil {
 		return 0, err
 	}
@@ -872,8 +879,8 @@ func (v *videoEncoder) configure(
 	case iframe:
 		gop = 1
 	case followsSource:
-		// A source keyframe may come up to 6.5 seconds after the last; the
-		// encoder must not add its own in between.
+		// A source keyframe may come up to copiedSegmentLimit after the last;
+		// the encoder must not add its own in between.
 		gop = int(math.Ceil(rate.Float64()*copiedSegmentLimit)) + 1
 	}
 	encoder.SetGopSize(gop)
@@ -1135,6 +1142,8 @@ type videoPreparation struct {
 	audioPlaylist, seekRoot, seekPlaylist         string
 	playlists, variants                           []string
 	encoders                                      []*videoEncoder
+	progress                                      func(float64)
+	reported                                      float64
 }
 
 func newVideoPreparation(
@@ -1359,7 +1368,19 @@ func (p *videoPreparation) acceptFrames(ctx context.Context, frame *a.Frame) err
 			}
 		}
 		frame.Unref()
+		p.report()
 	}
+}
+
+// report tells how much of the picture is encoded, in steps worth showing.
+func (p *videoPreparation) report() {
+	first := p.encoders[0]
+	share := float64(first.next) / float64(first.limit)
+	if p.progress == nil || share < p.reported+progressStep {
+		return
+	}
+	p.reported = share
+	p.progress(share)
 }
 
 func (p *videoPreparation) flush(ctx context.Context) error {

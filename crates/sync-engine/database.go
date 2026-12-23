@@ -570,6 +570,61 @@ func (db *Database) Items(ctx context.Context, origin, show string) ([]Download,
 	return items, rows.Err()
 }
 
+// adoptShows moves what the journal keeps under podcasts' slugs to their IDs.
+// Clients up to 1.0.36 wrote every show_slug as a slug, and lost sight of a
+// podcast's saved downloads when it was renamed. Those downloads name their
+// playlist, so the one podcast here that imports it takes them over.
+func (db *Database) adoptShows(ctx context.Context, origin string, shows ...p.Show) error {
+	ids, sources := make(map[string]string, len(shows)), make(map[string]string, len(shows))
+	for _, show := range shows {
+		ids[show.Slug] = show.Id
+		source := stringValue(show.Youtube.Url)
+		if _, shared := sources[source]; shared || source == "" {
+			sources[source] = ""
+			continue
+		}
+		sources[source] = show.Id
+	}
+	bySlug, err := json.Marshal(ids)
+	if err != nil {
+		return err
+	}
+	bySource, err := json.Marshal(sources)
+	if err != nil {
+		return err
+	}
+	ctx = context.WithoutCancel(ctx)
+	tx, err := db.writer.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, table := range []string{
+		"transfers", "source_items", "sync_completions", "episode_cache", "playlist_listings",
+	} {
+		// #nosec G202 -- The tables are the constants above.
+		if _, err := tx.ExecContext(
+			ctx,
+			"UPDATE OR IGNORE "+table+" SET show_slug = (SELECT value FROM json_each(?) WHERE key = show_slug) "+
+				"WHERE origin IS ? AND show_slug IN (SELECT key FROM json_each(?))",
+			string(bySlug), origin, string(bySlug),
+		); err != nil {
+			return fmt.Errorf("move %s to podcast IDs: %w", table, err)
+		}
+	}
+	// A slug has no underscore, so shw_ begins only an ID.
+	if _, err := tx.ExecContext(
+		ctx,
+		"UPDATE OR IGNORE transfers SET show_slug = (SELECT value FROM json_each(?) WHERE key = collection_url) "+
+			"WHERE origin IS ? AND show_slug NOT GLOB 'shw_*' "+
+			"AND collection_url IN (SELECT key FROM json_each(?) WHERE value <> '')",
+		string(bySource), origin, string(bySource),
+	); err != nil {
+		return fmt.Errorf("move a renamed podcast's downloads to its ID: %w", err)
+	}
+	return tx.Commit()
+}
+
 // forgetMissingTransfers drops resumable work for videos a complete scan no
 // longer lists. Failed transfers are otherwise kept until they succeed, which
 // never happens once their source is gone; the API expires abandoned packages.

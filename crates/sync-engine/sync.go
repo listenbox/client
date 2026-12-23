@@ -42,7 +42,8 @@ type Engine struct {
 	// ArtworkKnown hears the show's artwork URL as soon as a sync knows it,
 	// before the show's transfers finish, so surfaces can show it without
 	// waiting for a catalog refresh. Set it before the first sync.
-	ArtworkKnown func(showSlug, publicURL string)
+	ArtworkKnown func(show, publicURL string)
+	slugs        *showSlugs
 	clock        clockwork.Clock
 	anchor       time.Time
 	mu           sync.Mutex
@@ -67,6 +68,7 @@ func NewEngine(clock clockwork.Clock) *Engine {
 	ctx, cancel := context.WithCancel(context.Background())
 	engine := &Engine{
 		Downloads: newDownloadManager(clock),
+		slugs:     new(showSlugs),
 		clock:     clock,
 		anchor:    clock.Now(),
 		cancel:    cancel,
@@ -132,20 +134,23 @@ func (e *Engine) NextScan(ctx context.Context) bool {
 	}
 }
 
-func (api *API) Inventory(ctx context.Context, slug string) (p.SyncInventory, error) {
+// Inventory is what Listenbox has of the podcast with this ID.
+func (api *API) Inventory(ctx context.Context, show string) (p.SyncInventory, error) {
 	var complete p.SyncInventory
 	cursor := ""
 	seen := make(map[string]bool)
 	for {
-		path := "/s/shows/" + url.PathEscape(slug) + "/sync?limit=500"
+		query := "/sync?limit=500"
 		if cursor != "" {
-			path += "&cursor=" + url.QueryEscape(cursor)
+			query += "&cursor=" + url.QueryEscape(cursor)
 		}
 		var page p.SyncInventory
-		if err := api.JSON(ctx, "GET", path, nil, &page); err != nil {
+		if err := api.forShow(ctx, show, func(slug string) error {
+			return api.JSON(ctx, "GET", "/s/shows/"+url.PathEscape(slug)+query, nil, &page)
+		}); err != nil {
 			return complete, err
 		}
-		if page.Show.Slug != slug {
+		if page.Show.Id != show {
 			return complete, errors.New("sync inventory returned a different show")
 		}
 		if complete.Show.Id == "" {
@@ -176,8 +181,9 @@ func stringValue(value *string) string {
 	return *value
 }
 
-func (e *Engine) Once(ctx context.Context, api *API, slug string) (Report, error) {
-	report, err := e.sync(ctx, api, slug, nil, nil, "", 0)
+// Once syncs the podcast with this ID.
+func (e *Engine) Once(ctx context.Context, api *API, show string) (Report, error) {
+	report, err := e.sync(ctx, api, show, nil, nil, "", 0)
 	if errors.Is(err, ErrSyncStopped) {
 		report.Stopped = true
 		return report, nil
@@ -212,7 +218,7 @@ func (e *Engine) SourceVideos(ctx context.Context, api *API, show p.Show) (int, 
 func (e *Engine) sync(
 	ctx context.Context,
 	api *API,
-	slug string,
+	show string,
 	scanned *PlaylistSnapshot,
 	youtube *YouTube,
 	scannedSource string,
@@ -221,7 +227,7 @@ func (e *Engine) sync(
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var report Report
-	lock, err := lockSync(api.Config, slug)
+	lock, err := lockSync(api.Config, show)
 	if err != nil {
 		return report, err
 	}
@@ -230,7 +236,7 @@ func (e *Engine) sync(
 	if err != nil {
 		return report, err
 	}
-	before, err := api.Inventory(ctx, slug)
+	before, err := api.Inventory(ctx, show)
 	if errors.Is(err, ErrSyncStopped) {
 		report.Stopped = true
 		return report, nil
@@ -238,11 +244,14 @@ func (e *Engine) sync(
 	if err != nil {
 		return report, err
 	}
+	if err := journal.adoptShows(ctx, api.Config.APIOrigin, p.Show{Id: show, Slug: before.Show.Slug}); err != nil {
+		return report, err
+	}
 	return e.syncInventory(
 		ctx,
 		cancel,
 		api,
-		slug,
+		show,
 		journal,
 		before,
 		scanned,
@@ -255,11 +264,11 @@ func (e *Engine) sync(
 func (e *Engine) saveOutcome(
 	ctx context.Context,
 	journal *Database,
-	origin, slug, id string,
+	origin, show, id string,
 ) error {
 	for _, item := range e.Downloads.Snapshot() {
 		if item.ID == id {
-			return journal.Outcome(ctx, origin, slug, item)
+			return journal.Outcome(ctx, origin, show, item)
 		}
 	}
 	return fmt.Errorf("missing transfer %q", id)
@@ -267,7 +276,7 @@ func (e *Engine) saveOutcome(
 
 func (api *API) updateSyncMetadata(
 	ctx context.Context,
-	slug, collection string,
+	show, collection string,
 	image *string,
 	titles []p.SyncEpisodeTitle,
 	checked bool,
@@ -279,7 +288,9 @@ func (api *API) updateSyncMetadata(
 	if checked {
 		body.Checked = &checked
 	}
-	return api.JSON(ctx, "PUT", "/s/shows/"+url.PathEscape(slug)+"/sync/metadata", body, nil)
+	return api.forShow(ctx, show, func(slug string) error {
+		return api.JSON(ctx, "PUT", "/s/shows/"+url.PathEscape(slug)+"/sync/metadata", body, nil)
+	})
 }
 
 func (api *API) SetOrder(
@@ -302,18 +313,14 @@ func (api *API) SetOrder(
 	return order, err
 }
 
-func (api *API) deleteSyncEpisode(ctx context.Context, slug, episode, collection string) error {
+func (api *API) deleteSyncEpisode(ctx context.Context, show, episode, collection string) error {
 	var created struct {
 		Run string `json:"episode_deletion_run_id"`
 	}
-	path := "/s/shows/" + url.PathEscape(
-		slug,
-	) + "/sync/episodes/" + url.PathEscape(
-		episode,
-	) + "/deletion?youtube_url=" + url.QueryEscape(
-		collection,
-	)
-	if err := api.JSON(ctx, "POST", path, nil, &created); err != nil {
+	deletion := "/sync/episodes/" + url.PathEscape(episode) + "/deletion?youtube_url=" + url.QueryEscape(collection)
+	if err := api.forShow(ctx, show, func(slug string) error {
+		return api.JSON(ctx, "POST", "/s/shows/"+url.PathEscape(slug)+deletion, nil, &created)
+	}); err != nil {
 		return err
 	}
 	events, err := api.Events(ctx, "/s/episode-deletions/"+created.Run+"/events")
@@ -346,11 +353,11 @@ func (api *API) deleteSyncEpisode(ctx context.Context, slug, episode, collection
 //nolint:staticcheck // Preserve existing end-user guidance.
 var ErrSyncBusy = errors.New("Another client is already syncing this show on this computer")
 
-func lockSync(config Config, slug string) (*flock.Flock, error) {
+func lockSync(config Config, show string) (*flock.Flock, error) {
 	if err := osCreateProfile(config.Directory); err != nil {
 		return nil, err
 	}
-	lockKey := sha256.Sum256([]byte(config.APIOrigin + "\x00" + slug))
+	lockKey := sha256.Sum256([]byte(config.APIOrigin + "\x00" + show))
 	lock := flock.New(filepath.Join(config.Directory, fmt.Sprintf("sync-%x.lock", lockKey)))
 	ok, err := lock.TryLock()
 	if err != nil {
@@ -397,7 +404,7 @@ func (e *Engine) sourceSnapshot(
 	ctx context.Context,
 	youtube *YouTube,
 	journal *Database,
-	origin, slug string,
+	origin, show string,
 	source *url.URL,
 	scanned *PlaylistSnapshot,
 	collection string,
@@ -406,7 +413,7 @@ func (e *Engine) sourceSnapshot(
 	if scanned != nil || playlist == "" {
 		return syncSourceSnapshot(ctx, youtube, source, scanned, collection)
 	}
-	snapshot, err := e.playlistSnapshot(ctx, youtube, journal, origin, slug, collection, playlist)
+	snapshot, err := e.playlistSnapshot(ctx, youtube, journal, origin, show, collection, playlist)
 	if err != nil {
 		return snapshot, fmt.Errorf("YouTube source %s: %w", collection, err)
 	}
@@ -421,7 +428,7 @@ type syncRun struct {
 	api                      *API
 	journal                  *Database
 	youtube                  *YouTube
-	origin, slug, collection string
+	origin, show, collection string
 	before                   p.SyncInventory
 	snapshot                 PlaylistSnapshot
 	height                   int
@@ -434,7 +441,7 @@ func (r *syncRun) admit(ctx context.Context) ([]Video, []string, map[string]bool
 	}
 	if err := r.journal.Snapshot(ctx,
 		r.origin,
-		r.slug,
+		r.show,
 		r.collection,
 		r.snapshot.Present,
 		r.snapshot.CanRemove,
@@ -456,7 +463,7 @@ func (r *syncRun) admit(ctx context.Context) ([]Video, []string, map[string]bool
 			if _, err := r.journal.Operation(
 				ctx,
 				r.origin,
-				r.slug,
+				r.show,
 				video.URL(),
 				r.collection,
 			); err != nil {
@@ -464,10 +471,17 @@ func (r *syncRun) admit(ctx context.Context) ([]Video, []string, map[string]bool
 			}
 		}
 	}
-	ids := r.engine.Downloads.enqueue(r.slug, r.before.Show.Title, r.snapshot.Present, existingSet)
+	ids := r.engine.Downloads.enqueue(
+		r.show,
+		r.before.Show.Title,
+		r.snapshot.Present,
+		existingSet,
+		r.before.Show.SourceKind == p.ShowSourceKindAudio,
+		r.before.Show.Youtube.LastCheckedAt != nil,
+	)
 	for _, item := range r.engine.Downloads.Snapshot() {
-		if item.SourceID == r.slug {
-			if err := r.journal.Outcome(ctx, r.origin, r.slug, item); err != nil {
+		if item.SourceID == r.show {
+			if err := r.journal.Outcome(ctx, r.origin, r.show, item); err != nil {
 				return nil, nil, nil, err
 			}
 		}
@@ -488,11 +502,11 @@ func (r *syncRun) checkpointPublished(
 			r.report.Unchanged++
 		}
 	}
-	if err := r.journal.Published(ctx, r.origin, r.slug, published); err != nil {
+	if err := r.journal.Published(ctx, r.origin, r.show, published); err != nil {
 		return nil, err
 	}
 	for _, episode := range r.before.Episodes {
-		if err := r.journal.Forget(ctx, r.origin, r.slug, episode.SourceUrl); err != nil {
+		if err := r.journal.Forget(ctx, r.origin, r.show, episode.SourceUrl); err != nil {
 			return nil, err
 		}
 	}
@@ -572,9 +586,7 @@ func (r *syncRun) transferVideo(
 			item.Reason = deferredReason
 			item.Error = ""
 		case transferErr != nil && ctx.Err() != nil:
-			// A stopped or paused sync leaves its unfinished items waiting, not failed.
-			item.Phase = Queued()
-			item.Error = ""
+			leaveWaiting(item)
 		case transferErr != nil:
 			item.Phase = Failed()
 			item.Error = Explain(transferErr)
@@ -585,6 +597,7 @@ func (r *syncRun) transferVideo(
 			item.Phase = Complete()
 			item.Error = ""
 			item.Uploaded = item.UploadTotal
+			item.Shares = StageShares{Download: 1, Prepare: 1, Upload: 1}
 		}
 	})
 	if transferErr != nil && ctx.Err() == nil {
@@ -594,7 +607,7 @@ func (r *syncRun) transferVideo(
 			r.engine.TransferFailed(transferErr)
 		}
 	}
-	if err := r.engine.saveOutcome(ctx, r.journal, r.origin, r.slug, id); err != nil {
+	if err := r.engine.saveOutcome(ctx, r.journal, r.origin, r.show, id); err != nil {
 		transferErr = err
 	}
 	return reason, transferErr
@@ -626,7 +639,7 @@ func (r *syncRun) retryVideo(
 			r.api,
 			r.youtube,
 			r.journal,
-			r.slug,
+			r.show,
 			r.collection,
 			video,
 			r.before.Show.SourceKind == p.ShowSourceKindAudio,
@@ -654,7 +667,7 @@ func (r *syncRun) retryVideo(
 			id,
 			func(item *Download) { item.Error = Explain(transferErr); item.Phase = Retrying() },
 		)
-		if err := r.engine.saveOutcome(ctx, r.journal, r.origin, r.slug, id); err != nil {
+		if err := r.engine.saveOutcome(ctx, r.journal, r.origin, r.show, id); err != nil {
 			transferErr = err
 			break
 		}
@@ -674,7 +687,7 @@ func (r *syncRun) reconcile(ctx context.Context, additions []Video, remote map[s
 	after := r.before
 	needInventory := needsSyncInventory(r.before, len(additions))
 	if needInventory {
-		after, err = r.api.Inventory(ctx, r.slug)
+		after, err = r.api.Inventory(ctx, r.show)
 		if err != nil {
 			return err
 		}
@@ -686,7 +699,7 @@ func (r *syncRun) reconcile(ctx context.Context, additions []Video, remote map[s
 		return err
 	}
 	if r.report.Removed > 0 {
-		after, err = r.api.Inventory(ctx, r.slug)
+		after, err = r.api.Inventory(ctx, r.show)
 		if err != nil {
 			return err
 		}
@@ -697,10 +710,10 @@ func (r *syncRun) reconcile(ctx context.Context, additions []Video, remote map[s
 	if err := r.reconcileMetadata(ctx, after); err != nil {
 		return err
 	}
-	if err := r.api.updateSyncMetadata(ctx, r.slug, r.collection, nil, nil, true); err != nil {
+	if err := r.api.updateSyncMetadata(ctx, r.show, r.collection, nil, nil, true); err != nil {
 		return err
 	}
-	if err := r.journal.CompleteSync(ctx, r.origin, r.slug); err != nil {
+	if err := r.journal.CompleteSync(ctx, r.origin, r.show); err != nil {
 		return err
 	}
 	r.addTranscripts(ctx, after)
@@ -713,7 +726,7 @@ func (r *syncRun) reconcileMetadata(ctx context.Context, after p.SyncInventory) 
 	if len(titles) > 0 {
 		if err := r.api.updateSyncMetadata(
 			ctx,
-			r.slug,
+			r.show,
 			r.collection,
 			nil,
 			titles,
@@ -723,7 +736,10 @@ func (r *syncRun) reconcileMetadata(ctx context.Context, after p.SyncInventory) 
 		}
 	}
 	if reordered {
-		if _, err := r.api.SetOrder(ctx, r.slug, &r.collection, order); err != nil {
+		if err := r.api.forShow(ctx, r.show, func(slug string) error {
+			_, err := r.api.SetOrder(ctx, slug, &r.collection, order)
+			return err
+		}); err != nil {
 			return err
 		}
 		r.report.Reordered = true
@@ -735,7 +751,7 @@ func (e *Engine) syncInventory(
 	ctx context.Context,
 	cancel context.CancelFunc,
 	api *API,
-	slug string,
+	show string,
 	journal *Database,
 	before p.SyncInventory,
 	scanned *PlaylistSnapshot,
@@ -765,7 +781,7 @@ func (e *Engine) syncInventory(
 	if scanned != nil && scannedSource != collection {
 		return report, errors.New("show source differs from the admitted playlist")
 	}
-	snapshot, err := e.sourceSnapshot(ctx, youtube, journal, api.Config.APIOrigin, slug, source, scanned, collection)
+	snapshot, err := e.sourceSnapshot(ctx, youtube, journal, api.Config.APIOrigin, show, source, scanned, collection)
 	if err != nil {
 		return report, err
 	}
@@ -775,7 +791,7 @@ func (e *Engine) syncInventory(
 	}
 	run := syncRun{
 		engine: e, api: api, journal: journal, youtube: youtube,
-		origin: api.Config.APIOrigin, slug: slug, collection: collection,
+		origin: api.Config.APIOrigin, show: show, collection: collection,
 		before: before, snapshot: snapshot, height: height, report: &report,
 	}
 	additions, ids, remote, err := run.admit(ctx)
@@ -807,7 +823,7 @@ func (r *syncRun) finish(
 
 func (r *syncRun) updateArtwork(ctx context.Context) error {
 	if imageURL := stringValue(r.before.Show.ImageUrl); imageURL != "" {
-		r.engine.artworkKnown(r.slug, imageURL)
+		r.engine.artworkKnown(r.show, imageURL)
 		return nil
 	}
 	if r.snapshot.ArtworkURL == "" {
@@ -819,7 +835,7 @@ func (r *syncRun) updateArtwork(ctx context.Context) error {
 	}
 	if err := r.api.updateSyncMetadata(
 		ctx,
-		r.slug,
+		r.show,
 		r.collection,
 		&image.Id,
 		nil,
@@ -827,13 +843,13 @@ func (r *syncRun) updateArtwork(ctx context.Context) error {
 	); err != nil {
 		return err
 	}
-	r.engine.artworkKnown(r.slug, image.PublicUrl)
+	r.engine.artworkKnown(r.show, image.PublicUrl)
 	return nil
 }
 
-func (e *Engine) artworkKnown(slug, target string) {
-	if e.ArtworkKnown != nil && slug != "" && target != "" {
-		e.ArtworkKnown(slug, target)
+func (e *Engine) artworkKnown(show, target string) {
+	if e.ArtworkKnown != nil && show != "" && target != "" {
+		e.ArtworkKnown(show, target)
 	}
 }
 
@@ -853,10 +869,10 @@ func (m *DownloadManager) beginAttempt(id string, attempt int) {
 func (r *syncRun) removeEpisodes(ctx context.Context, remote map[string]bool) error {
 	for _, episode := range r.before.Episodes {
 		if episode.Imported && r.snapshot.CanRemove && !remote[episode.SourceUrl] {
-			if err := r.api.deleteSyncEpisode(ctx, r.slug, episode.Id, r.collection); err != nil {
+			if err := r.api.deleteSyncEpisode(ctx, r.show, episode.Id, r.collection); err != nil {
 				return err
 			}
-			if err := r.journal.Forget(ctx, r.origin, r.slug, episode.SourceUrl); err != nil {
+			if err := r.journal.Forget(ctx, r.origin, r.show, episode.SourceUrl); err != nil {
 				return err
 			}
 			r.report.Removed++

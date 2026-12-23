@@ -160,8 +160,17 @@ func prepareVideoFixture(t *testing.T, separate, long bool) string {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	defer cancel()
-	seconds, err := PrepareVideo(ctx, directory, separate, 1080, "en", nil, nil)
+	encoded := 0.0
+	seconds, err := PrepareVideo(ctx, directory, separate, 1080, "en", nil, nil, func(share float64) {
+		if share <= encoded || share > 1 {
+			t.Errorf("encoding went from %f to %f", encoded, share)
+		}
+		encoded = share
+	})
 	requireNoError(t, err)
+	if encoded < 0.9 {
+		t.Errorf("encoding was last reported at %f", encoded)
+	}
 	if (!long && (seconds < 2 || seconds > 3)) || (long && (seconds < 8 || seconds > 9)) {
 		t.Fatalf("duration=%d", seconds)
 	}
@@ -253,7 +262,7 @@ func TestStillVideoIsSizedByItsPicture(t *testing.T) {
 	requireNoError(t, os.WriteFile(filepath.Join(directory, "source-video"), raw, 0o600))
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	defer cancel()
-	_, err = PrepareVideo(ctx, directory, false, 1080, "en", nil, nil)
+	_, err = PrepareVideo(ctx, directory, false, 1080, "en", nil, nil, nil)
 	requireNoError(t, err)
 	renditions, err := os.ReadDir(filepath.Join(directory, "hls", "video"))
 	requireNoError(t, err)

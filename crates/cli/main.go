@@ -393,7 +393,7 @@ func (app *application) syncYouTube(c *cobra.Command, _ []string) error {
 		case <-done:
 		}
 	}()
-	go printTransfers(c.Context(), app.client.Engine.Downloads, done)
+	go printTransfers(c.Context(), app.client, done)
 	return app.client.SyncYouTube(c.Context(), show, watch, func(event engine.SyncEvent) {
 		switch {
 		case event.Slug != "":
@@ -408,7 +408,8 @@ func (app *application) syncYouTube(c *cobra.Command, _ []string) error {
 
 // printTransfers reports each show with unfinished media whenever its totals
 // change, mirroring the desktop sync card, until the sync ends.
-func printTransfers(ctx context.Context, downloads *engine.DownloadManager, done <-chan struct{}) {
+func printTransfers(ctx context.Context, client *engine.Client, done <-chan struct{}) {
+	downloads := client.Engine.Downloads
 	printed := make(map[string]string)
 	for {
 		changed := downloads.Changes()
@@ -419,7 +420,7 @@ func printTransfers(ctx context.Context, downloads *engine.DownloadManager, done
 			return
 		case <-changed:
 		}
-		for _, line := range transferLines(downloads.Snapshot()) {
+		for _, line := range transferLines(downloads.Snapshot(), client.ShowSlug) {
 			if printed[line.slug] != line.text {
 				printed[line.slug] = line.text
 				fmt.Fprintln(os.Stderr, line.text)
@@ -437,19 +438,19 @@ func printTransfers(ctx context.Context, downloads *engine.DownloadManager, done
 
 type transferLine struct{ slug, text string }
 
-func transferLines(items []engine.Download) []transferLine {
+func transferLines(items []engine.Download, slugOf func(show string) string) []transferLine {
 	type totals struct {
 		total, complete, unfinished int
 		sent, bytes                 int64
 	}
-	var slugs []string
+	var ids []string
 	shows := make(map[string]*totals)
 	for _, item := range items {
 		show := shows[item.SourceID]
 		if show == nil {
 			show = &totals{}
 			shows[item.SourceID] = show
-			slugs = append(slugs, item.SourceID)
+			ids = append(ids, item.SourceID)
 		}
 		show.total++
 		if item.Phase == engine.Complete() {
@@ -462,8 +463,8 @@ func transferLines(items []engine.Download) []transferLine {
 		show.bytes += item.UploadTotal
 	}
 	var lines []transferLine
-	for _, slug := range slugs {
-		show := shows[slug]
+	for _, id := range ids {
+		show, slug := shows[id], slugOf(id)
 		if show.unfinished == 0 {
 			continue
 		}

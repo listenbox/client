@@ -49,6 +49,7 @@ func TestMain(m *testing.M) {
 		"live_error_reports":                 "TestLiveErrorReports",
 		"live_sync_busy":                     "TestLiveSyncBusy",
 		"live_sync_passes":                   "TestLiveSyncPasses",
+		"live_renamed_podcast":               "TestLiveRenamedPodcast",
 	}
 	if len(os.Args) > 1 {
 		if name, ok := aliases[os.Args[1]]; ok {
@@ -76,6 +77,8 @@ type desktopScenario struct {
 	Mode         string   `json:"Mode"`
 	Sources      []string `json:"Sources"`
 	EpisodeCount int      `json:"EpisodeCount"`
+	// Show is the ID of the podcast with Slug.
+	Show string `json:"Show"`
 }
 
 func desktopScenarioConfig(t *testing.T) (s.Config, desktopScenario) {
@@ -109,13 +112,13 @@ func liveDesktop(t *testing.T, automatic bool) (*desktopHarness, desktopScenario
 	return h, scenario
 }
 
-// waitLaunchSync applies UI messages until launch has started syncing slug.
+// waitLaunchSync applies UI messages until launch has started syncing show.
 // Launch decides which podcasts are due off the UI thread, so the sync starts
 // from a queued message that a blocking control gate would never apply.
-func (h *desktopHarness) waitLaunchSync(slug string) {
+func (h *desktopHarness) waitLaunchSync(show string) {
 	h.t.Helper()
 	h.wait(func() bool {
-		_, running := h.w.jobs[slug]
+		_, running := h.w.jobs[show]
 		return running
 	})
 }
@@ -193,7 +196,7 @@ func TestLivePlayerRuntime(t *testing.T) {
 	config, scenario := desktopScenarioConfig(t)
 	client := s.NewClient(config)
 	defer client.Close()
-	report, err := client.Sync(t.Context(), scenario.Slug)
+	report, err := client.Sync(t.Context(), scenario.Show)
 	desktopNoError(t, err)
 	items := client.Engine.Downloads.Snapshot()
 	if len(items) != 1 {
@@ -211,10 +214,25 @@ func TestLivePlayerRuntime(t *testing.T) {
 	desktopNoError(t, err)
 }
 
+// requireUploadProgress is a sync partway through its uploads: neither
+// unstarted nor done, each uploading episode past its first two stages.
+func (h *desktopHarness) requireUploadProgress(show string) {
+	h.t.Helper()
+	if outlook := h.w.outlooks[show]; outlook.Done <= 0 || outlook.Done >= 1 {
+		h.t.Fatalf("a sync partway through its uploads is %f done", outlook.Done)
+	}
+	for _, item := range h.w.items {
+		prepared := item.Shares.Download == 1 && item.Shares.Prepare == 1
+		if item.Phase == s.Uploading() && (!prepared || item.Shares.Upload >= 1) {
+			h.t.Fatalf("uploading episode's stages: %+v", item.Shares)
+		}
+	}
+}
+
 func TestLiveUploadProgress(t *testing.T) {
 	t.Parallel()
 	h, scenario := liveDesktop(t, true)
-	h.waitLaunchSync(scenario.Slug)
+	h.waitLaunchSync(scenario.Show)
 	h.control(scenario, "upload-body")
 	h.wait(func() bool {
 		return slices.ContainsFunc(
@@ -225,6 +243,7 @@ func TestLiveUploadProgress(t *testing.T) {
 	if _, exists := h.screen.Find("Imported episode progress"); !exists {
 		t.Fatal("transmitted body has no rendered progress")
 	}
+	h.requireUploadProgress(scenario.Show)
 	if len(h.w.episodes) != 0 {
 		t.Fatal("unacknowledged upload appeared as an episode")
 	}
@@ -232,6 +251,9 @@ func TestLiveUploadProgress(t *testing.T) {
 	h.wait(func() bool { return len(h.w.jobs) == 0 })
 	if !h.screen.HasText("Resume") {
 		t.Fatal("paused upload has no resume control")
+	}
+	if outlook := h.w.outlooks[scenario.Show]; outlook.Done <= 0 {
+		t.Fatal("pause lost the sync's progress")
 	}
 	for _, item := range h.w.client.Engine.Downloads.Snapshot() {
 		if item.Phase != s.Queued() {
@@ -241,7 +263,7 @@ func TestLiveUploadProgress(t *testing.T) {
 	h.control(scenario, "resume-paused")
 	h.click("Resume")
 	h.wait(func() bool {
-		return len(h.w.jobs) == 0 && h.w.reports[scenario.Slug].Added == 1 && len(h.w.episodes) == 1
+		return len(h.w.jobs) == 0 && h.w.reports[scenario.Show].Added == 1 && len(h.w.episodes) == 1
 	})
 	if !h.screen.HasText(h.w.episodes[0].Title) {
 		t.Fatal("resumed upload did not appear in the episode list")
@@ -253,15 +275,15 @@ func TestLiveUploadProgress(t *testing.T) {
 func TestLiveSyncBusy(t *testing.T) {
 	t.Parallel()
 	h, scenario := liveDesktop(t, false)
-	h.w.selectShow(scenario.Slug)
+	h.w.selectShow(scenario.Show)
 	other := s.NewClient(h.w.client.Config)
 	t.Cleanup(func() { _ = other.Close() })
 	synced := make(chan error, 1)
-	go func() { _, err := other.Sync(t.Context(), scenario.Slug); synced <- err }()
+	go func() { _, err := other.Sync(t.Context(), scenario.Show); synced <- err }()
 	h.control(scenario, "upload-body")
-	h.w.sync(scenario.Slug)
+	h.w.sync(scenario.Show)
 	h.wait(func() bool { return len(h.w.jobs) == 0 })
-	if !h.w.busy[scenario.Slug] || len(h.w.failures) != 0 || h.w.errorText != "" {
+	if !h.w.busy[scenario.Show] || len(h.w.failures) != 0 || h.w.errorText != "" {
 		t.Fatalf("busy=%v failures=%v error=%q", h.w.busy, h.w.failures, h.w.errorText)
 	}
 	if !h.screen.HasText("Syncing in another Listenbox app") || h.screen.HasText("Dismiss") {
@@ -276,7 +298,7 @@ func TestLiveSyncBusy(t *testing.T) {
 	}
 	h.click(syncNowLabel)
 	h.wait(func() bool { return len(h.w.jobs) == 0 })
-	if h.w.busy[scenario.Slug] || len(h.w.failures) != 0 || h.w.errorText != "" {
+	if h.w.busy[scenario.Show] || len(h.w.failures) != 0 || h.w.errorText != "" {
 		t.Fatalf("after the other client: busy=%v failures=%v error=%q", h.w.busy, h.w.failures, h.w.errorText)
 	}
 }
@@ -284,14 +306,37 @@ func TestLiveSyncBusy(t *testing.T) {
 // Once its imports are in, a sync asks YouTube about each episode for its
 // transcript: the podcast says so and counts them, instead of resting on its
 // finished imports.
+// TestLiveRenamedPodcast changes the podcast's slug while its first episode is
+// on its way. The app learns of it only when Listenbox doesn't know the old
+// slug, and the episode still lands.
+func TestLiveRenamedPodcast(t *testing.T) {
+	t.Parallel()
+	h, scenario := liveDesktop(t, true)
+	h.waitLaunchSync(scenario.Show)
+	h.control(scenario, "rename")
+	h.control(scenario, "release-media")
+	h.wait(func() bool { return len(h.w.jobs) == 0 && !h.w.loading && len(h.w.episodes) == 1 })
+	if h.w.reports[scenario.Show].Added != 1 || len(h.w.failures) != 0 || h.w.errorText != "" {
+		t.Fatalf("a rename stopped the import: %+v %+v %s", h.w.reports, h.w.failures, h.w.errorText)
+	}
+	if h.w.selected != scenario.Show || h.w.show() == nil || h.w.show().Slug == scenario.Slug {
+		t.Fatalf("the renamed podcast is not on screen: %s %+v", h.w.selected, h.w.show())
+	}
+}
+
 func TestLiveSyncPasses(t *testing.T) {
 	t.Parallel()
 	h, scenario := liveDesktop(t, false)
-	h.w.selectShow(scenario.Slug)
-	h.w.sync(scenario.Slug)
-	h.wait(func() bool { return h.w.passes[scenario.Slug].Kind == s.TranscriptPass() })
+	h.w.selectShow(scenario.Show)
+	h.w.sync(scenario.Show)
+	h.wait(func() bool { return h.w.passes[scenario.Show].Kind == s.TranscriptPass() })
 	if _, shown := h.screen.Find("Adding transcripts · 0 of 1"); !shown {
 		t.Fatalf("transcript pass: %q", h.screen.Texts())
+	}
+	// The imported episode is listed while the sync still runs.
+	h.wait(func() bool { return len(h.w.episodes) == 1 })
+	if len(h.w.jobs) != 1 {
+		t.Fatal("the sync ended before its captions were released")
 	}
 	h.control(scenario, "release-captions")
 	h.wait(func() bool { return len(h.w.jobs) == 0 })
@@ -411,7 +456,7 @@ func TestLiveLogoutContendedLock(t *testing.T) {
 func TestLiveLogoutInitializing(t *testing.T) {
 	t.Parallel()
 	h, scenario := liveDesktop(t, true)
-	h.waitLaunchSync(scenario.Slug)
+	h.waitLaunchSync(scenario.Show)
 	h.control(scenario, "initializing")
 	h.logout()
 	h.wait(func() bool { return !h.w.stopping && !h.w.authorized })
@@ -419,7 +464,7 @@ func TestLiveLogoutInitializing(t *testing.T) {
 	if h.w.client.HasCredentials() || len(h.w.catalog.Shows) != 0 {
 		t.Fatal("logout did not clear the account after draining initialization")
 	}
-	key := sha256.Sum256([]byte(h.w.client.Config.APIOrigin + "\x00" + scenario.Slug))
+	key := sha256.Sum256([]byte(h.w.client.Config.APIOrigin + "\x00" + scenario.Show))
 	lock := flock.New(filepath.Join(h.w.client.Config.Directory, fmt.Sprintf("sync-%x.lock", key)))
 	defer lock.Close()
 	ok, err := lock.TryLock()
@@ -478,10 +523,10 @@ func TestLiveServerDirection(t *testing.T) {
 	h.click("Refresh library")
 	h.wait(func() bool { return !h.w.loading && len(h.w.catalog.Shows) == 1 })
 	h.w.syncAll()
-	h.w.sync(scenario.Slug)
+	h.w.sync(scenario.Show)
 	h.screen.Frame()
 	_, explained := h.screen.Find("Manage publishing")
-	if h.w.selected != scenario.Slug || len(h.w.jobs)+len(h.w.reports) != 0 || !explained {
+	if h.w.selected != scenario.Show || len(h.w.jobs)+len(h.w.reports) != 0 || !explained {
 		t.Fatalf("publishing podcast was hidden, imported or unexplained: %s %q", h.w.errorText, h.screen.Texts())
 	}
 	h.control(scenario, "pause-destination")
@@ -490,7 +535,7 @@ func TestLiveServerDirection(t *testing.T) {
 		return !h.w.loading && len(h.w.catalog.Shows) == 1 && len(h.w.jobs) == 0 &&
 			len(h.w.reports) == 1
 	})
-	if h.w.selected != scenario.Slug || h.w.errorText != "" {
+	if h.w.selected != scenario.Show || h.w.errorText != "" {
 		t.Fatal("paused destination did not restore its import", h.w.errorText)
 	}
 }
@@ -543,15 +588,14 @@ func TestLiveBackend(t *testing.T) {
 	h, scenario := liveDesktop(t, true)
 	h.wait(func() bool {
 		return len(h.w.reports) > 0 && len(h.w.jobs) == 0 && !h.w.loading &&
-			len(h.w.episodes) == 1 &&
+			len(h.w.episodes) == 1 && h.w.state.LastSynced != nil &&
 			h.w.show().EpisodeCount == 1
 	})
 	show := h.w.show()
-	if show.LastEpisodeAt == nil || show.Youtube.LastCheckedAt == nil ||
-		h.w.state.LastSynced == nil {
+	if show.LastEpisodeAt == nil || show.Youtube.LastCheckedAt == nil {
 		t.Fatal("completed sync did not refresh library metadata")
 	}
-	if h.w.reports[scenario.Slug].Added != 1 ||
+	if h.w.reports[scenario.Show].Added != 1 ||
 		h.w.episodes[0].Title != "Listenbox deterministic fixture" {
 		t.Fatal("native workspace did not import the real media fixture")
 	}
@@ -562,7 +606,7 @@ func TestLiveBackend(t *testing.T) {
 	}
 	h.click("Sync now")
 	h.wait(
-		func() bool { return len(h.w.jobs) == 0 && !h.w.loading && h.w.reports[scenario.Slug].Unchanged == 1 },
+		func() bool { return len(h.w.jobs) == 0 && !h.w.loading && h.w.reports[scenario.Show].Unchanged == 1 },
 	)
 	h.click("Settings")
 	h.wait(func() bool { return !h.w.cookieBusy })
@@ -774,7 +818,7 @@ func TestLiveImportPaymentRequired(t *testing.T) {
 	h.beginImport(scenario.Source, scenario.Team, p.ShowSourceKindVideo)
 	h.wait(func() bool { return len(h.w.catalog.Shows) == 1 && len(h.w.jobs) == 0 && !h.w.loading })
 	show := h.w.catalog.Shows[0]
-	if h.w.errorText != "" || h.w.selected != show.Slug || show.HasActiveSubscription || show.EpisodeCount != 0 {
+	if h.w.errorText != "" || h.w.selected != show.Id || show.HasActiveSubscription || show.EpisodeCount != 0 {
 		t.Fatalf("an unpaid import should create only the podcast: error=%q show=%+v", h.w.errorText, show)
 	}
 	h.screen.Frame()
@@ -792,10 +836,10 @@ func TestLiveImportPaymentRequired(t *testing.T) {
 	}
 	h.control(scenario, "subscribe")
 	h.w.focused()
-	h.waitLaunchSync(show.Slug)
+	h.waitLaunchSync(show.Id)
 	h.wait(func() bool { return len(h.w.jobs) == 0 })
-	if h.w.reports[show.Slug].Added != 1 || h.w.failures[show.Slug].text != "" {
-		t.Fatalf("the paid podcast did not import: report=%+v failure=%+v", h.w.reports[show.Slug], h.w.failures[show.Slug])
+	if h.w.reports[show.Id].Added != 1 || h.w.failures[show.Id].text != "" {
+		t.Fatalf("the paid podcast did not import: report=%+v failure=%+v", h.w.reports[show.Id], h.w.failures[show.Id])
 	}
 }
 
@@ -808,13 +852,13 @@ func TestLiveErrorReports(t *testing.T) {
 		t.Fatal("the scenario names no kaput server")
 	}
 	h := desktopTest(t, config, true)
-	h.wait(func() bool { return h.w.failures[scenario.Slug].text != "" && len(h.w.jobs) == 0 })
+	h.wait(func() bool { return h.w.failures[scenario.Show].text != "" && len(h.w.jobs) == 0 })
 	items := h.w.client.Engine.Downloads.Snapshot()
 	if len(items) != 1 || items[0].Phase != s.Failed() {
-		t.Fatalf("refused media did not fail its transfer: %+v (%s)", items, h.w.failures[scenario.Slug].text)
+		t.Fatalf("refused media did not fail its transfer: %+v (%s)", items, h.w.failures[scenario.Show].text)
 	}
 	// The podcast's page counts what failed in words; the episode says why.
-	text := h.w.failures[scenario.Slug].text
+	text := h.w.failures[scenario.Show].text
 	if text != "1 episode couldn't sync." || items[0].Error != s.ErrMediaUnavailable.Error() {
 		t.Fatalf("failure reads %q, episode %q", text, items[0].Error)
 	}

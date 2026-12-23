@@ -55,9 +55,13 @@ type Workspace struct {
 	// failures is each podcast's last sync failure, shown on its own page;
 	// busy is each podcast whose sync found another client on this computer
 	// already syncing it; passes is each running sync's pass after imports.
-	failures          map[string]failure
-	busy              map[string]bool
-	passes            map[string]s.Pass
+	failures map[string]failure
+	busy     map[string]bool
+	passes   map[string]s.Pass
+	// outlooks is how far each podcast's sync has come; imported counts the
+	// episodes this session's syncs put on Listenbox.
+	outlooks          map[string]s.Outlook
+	imported          int
 	items             []s.Download
 	artwork           map[string]*ui.Bitmap
 	artworkPending    map[string]bool
@@ -104,20 +108,20 @@ func newWorkspace(client *s.Client, post func(func()), quit func()) *Workspace {
 // artworkKnown shows the show's artwork as soon as its sync knows it, while
 // the show's transfers are still running. The completion refresh remains the
 // authoritative catalog update.
-func (w *Workspace) artworkKnown(slug, target string) {
-	if slug == "" || target == "" {
+func (w *Workspace) artworkKnown(id, target string) {
+	if id == "" || target == "" {
 		return
 	}
 	w.post(func() {
 		if w.stopping || !w.authorized {
 			return
 		}
-		if _, active := w.jobs[slug]; !active {
+		if _, active := w.jobs[id]; !active {
 			return
 		}
 		for index := range w.catalog.Shows {
 			show := &w.catalog.Shows[index]
-			if show.Slug != slug {
+			if show.Id != id {
 				continue
 			}
 			if value(show.ImageUrl) == target {
@@ -188,8 +192,7 @@ func (w *Workspace) start() {
 					w.post(func() {
 						pending.Store(false)
 						if generation == w.generation && !w.stopping {
-							w.items = w.client.Engine.Downloads.Snapshot()
-							w.passes = w.client.Engine.Downloads.Passes()
+							w.readTransfers()
 						}
 					})
 				}
@@ -202,6 +205,25 @@ func (w *Workspace) start() {
 		}
 		return nil
 	})
+}
+
+// readTransfers takes the engine's latest progress. An episode that just
+// landed joins its podcast's list and count at once, hours before the rest of
+// a long import is in.
+func (w *Workspace) readTransfers() {
+	downloads := w.client.Engine.Downloads
+	w.items, w.passes, w.outlooks = downloads.Snapshot(), downloads.Passes(), downloads.Outlooks()
+	imported := 0
+	for _, item := range w.items {
+		if item.Phase == s.Complete() && !item.Earlier {
+			imported++
+		}
+	}
+	landed := imported > w.imported
+	w.imported = imported
+	if landed {
+		w.refreshCatalog(nil)
+	}
 }
 
 func (w *Workspace) showError(err error, team string) {
@@ -238,19 +260,19 @@ func (w *Workspace) explain(err error, team string) failure {
 	return shown
 }
 
-// syncFinished keeps how slug's sync ended for the podcast's own page: its
+// syncFinished keeps how id's sync ended for the podcast's own page: its
 // failure, or that another client on this computer was already syncing it,
 // which is no failure. Only an expired session concerns the whole app.
-func (w *Workspace) syncFinished(slug string, err error, team string) {
+func (w *Workspace) syncFinished(id string, err error, team string) {
 	switch {
 	case err == nil || errors.Is(err, context.Canceled):
 	case errors.Is(err, s.ErrSyncBusy):
-		w.busy[slug] = true
+		w.busy[id] = true
 	case errors.Is(err, s.ErrAuthentication):
 		w.showError(err, team)
 	default:
 		w.reporter.shown(err)
-		w.failures[slug] = w.explain(err, team)
+		w.failures[id] = w.explain(err, team)
 	}
 }
 
@@ -317,7 +339,7 @@ func (w *Workspace) refreshCatalog(sync func()) {
 func (w *Workspace) applyCatalog(catalog s.Catalog) {
 	unpaid := make(map[string]bool)
 	for _, show := range w.catalog.Shows {
-		unpaid[show.Slug] = !show.HasActiveSubscription
+		unpaid[show.Id] = !show.HasActiveSubscription
 	}
 	w.catalog = catalog
 	w.retainArtwork()
@@ -333,19 +355,19 @@ func (w *Workspace) applyCatalog(catalog s.Catalog) {
 	}
 	if !slices.ContainsFunc(
 		w.visibleShows(),
-		func(show p.Show) bool { return show.Slug == w.selected },
+		func(show p.Show) bool { return show.Id == w.selected },
 	) {
 		w.selected = ""
 		if shows := w.visibleShows(); len(shows) > 0 {
-			w.selectShow(shows[0].Slug)
+			w.selectShow(shows[0].Id)
 		}
 	} else {
 		w.loadEpisodes()
 	}
 	// A plan chosen in the browser starts the imports that waited for it.
 	for _, show := range catalog.Shows {
-		if unpaid[show.Slug] && w.syncable(show) {
-			w.sync(show.Slug)
+		if unpaid[show.Id] && w.syncable(show) {
+			w.sync(show.Id)
 		}
 	}
 }
@@ -428,7 +450,7 @@ func (w *Workspace) stop(logout bool) {
 			w.loaded = true
 			w.catalog, w.state = s.Catalog{}, s.SyncState{}
 			w.team, w.selected, w.errorText, w.upgradeURL, w.cookieInput = "", "", "", "", ""
-			w.episodes, w.items = nil, nil
+			w.episodes, w.items, w.outlooks, w.imported = nil, nil, nil, 0
 			w.jobs, w.paused = make(map[string]context.CancelFunc), make(map[string]bool)
 			w.reports = make(map[string]s.Report)
 			w.failures, w.busy, w.passes = make(map[string]failure), make(map[string]bool), nil
@@ -453,19 +475,19 @@ func (w *Workspace) visibleShows() []p.Show {
 
 func (w *Workspace) show() *p.Show {
 	for i := range w.catalog.Shows {
-		if w.catalog.Shows[i].Slug == w.selected {
+		if w.catalog.Shows[i].Id == w.selected {
 			return &w.catalog.Shows[i]
 		}
 	}
 	return nil
 }
 
-func (w *Workspace) selectShow(slug string) {
-	if w.selected == slug {
+func (w *Workspace) selectShow(id string) {
+	if w.selected == id {
 		w.importOpen, w.settingsOpen = false, false
 		return
 	}
-	w.selected, w.settingsOpen, w.importOpen, w.notImported = slug, false, false, false
+	w.selected, w.settingsOpen, w.importOpen, w.notImported = id, false, false, false
 	w.episodes, w.state, w.episodesLive = nil, s.SyncState{}, false
 	w.episodeList = ui.ListState{}
 	w.loadEpisodes()
@@ -473,7 +495,7 @@ func (w *Workspace) selectShow(slug string) {
 
 func (w *Workspace) navigate(delta int) {
 	shows := w.visibleShows()
-	index := slices.IndexFunc(shows, func(show p.Show) bool { return show.Slug == w.selected })
+	index := slices.IndexFunc(shows, func(show p.Show) bool { return show.Id == w.selected })
 	if len(shows) == 0 {
 		return
 	}
@@ -486,7 +508,7 @@ func (w *Workspace) navigate(delta int) {
 	} else {
 		index = max(0, min(len(shows)-1, index+delta))
 	}
-	w.selectShow(shows[index].Slug)
+	w.selectShow(shows[index].Id)
 	w.libraryList.ScrollIntoView(index)
 }
 
@@ -500,7 +522,7 @@ func (w *Workspace) loadEpisodes() {
 	ctx, cancel := context.WithCancel(w.ctx)
 	w.episodeCancel = cancel
 	w.episodeRequest++
-	request, slug := w.episodeRequest, w.selected
+	request, id := w.episodeRequest, w.selected
 	current := func() bool { return request == w.episodeRequest && ctx.Err() == nil }
 	w.checking = true
 	// This computer's journal renders the podcast at once; Listenbox's list
@@ -508,9 +530,9 @@ func (w *Workspace) loadEpisodes() {
 	w.launch(func(context.Context) func() {
 		var episodes []p.EpisodeListItem
 		var found bool
-		state, err := w.client.SyncState(ctx, slug)
+		state, err := w.client.SyncState(ctx, id)
 		if err == nil {
-			episodes, found, err = w.client.CachedEpisodes(ctx, slug)
+			episodes, found, err = w.client.CachedEpisodes(ctx, id)
 		}
 		return func() {
 			if !current() {
@@ -528,7 +550,7 @@ func (w *Workspace) loadEpisodes() {
 		}
 	})
 	w.launch(func(context.Context) func() {
-		episodes, err := w.client.Episodes(ctx, slug)
+		episodes, err := w.client.Episodes(ctx, id)
 		return func() {
 			if !current() {
 				return
@@ -563,9 +585,9 @@ func (w *Workspace) syncDue() {
 				w.showError(err, "")
 				return
 			}
-			for _, slug := range due {
-				if !w.paused[slug] {
-					w.sync(slug)
+			for _, id := range due {
+				if !w.paused[id] {
+					w.sync(id)
 				}
 			}
 		}
@@ -591,7 +613,7 @@ func (w *Workspace) syncAll() {
 	}
 	for _, show := range w.catalog.Shows {
 		if w.syncable(show) {
-			w.sync(show.Slug)
+			w.sync(show.Id)
 		}
 	}
 }
@@ -599,7 +621,7 @@ func (w *Workspace) syncAll() {
 // syncable is a podcast the scheduled scans import: on a plan, not paused here
 // and not publishing from Listenbox to YouTube.
 func (w *Workspace) syncable(show p.Show) bool {
-	return show.HasActiveSubscription && !w.paused[show.Slug] && !s.PublishesToYouTube(show)
+	return show.HasActiveSubscription && !w.paused[show.Id] && !s.PublishesToYouTube(show)
 }
 
 // readyEpisodes is how many videos show's YouTube source holds for its first
@@ -617,7 +639,7 @@ func (w *Workspace) readyEpisodes(show p.Show) (int, bool) {
 		count, err := w.client.SourceVideos(ctx, show)
 		return func() {
 			if err != nil {
-				slog.Warn("list the YouTube source of an unpaid podcast", "show", show.Slug, "error", err)
+				slog.Warn("list the YouTube source of an unpaid podcast", "show", show.Id, "error", err)
 				return
 			}
 			w.ready[show.Id] = count
@@ -626,13 +648,13 @@ func (w *Workspace) readyEpisodes(show p.Show) (int, bool) {
 	return 0, false
 }
 
-func (w *Workspace) sync(slug string) {
-	if _, active := w.jobs[slug]; active || w.stopping {
+func (w *Workspace) sync(id string) {
+	if _, active := w.jobs[id]; active || w.stopping {
 		return
 	}
 	team := ""
 	for _, show := range w.catalog.Shows {
-		if show.Slug == slug {
+		if show.Id == id {
 			if s.PublishesToYouTube(show) {
 				return
 			}
@@ -640,28 +662,27 @@ func (w *Workspace) sync(slug string) {
 		}
 	}
 	ctx, cancel := context.WithCancel(w.ctx)
-	w.jobs[slug] = cancel
-	w.paused[slug] = false
-	delete(w.failures, slug)
-	delete(w.busy, slug)
+	w.jobs[id] = cancel
+	w.paused[id] = false
+	delete(w.failures, id)
+	delete(w.busy, id)
 	w.launch(func(context.Context) func() {
-		report, err := w.client.Sync(ctx, slug)
+		report, err := w.client.Sync(ctx, id)
 		return func() {
-			delete(w.jobs, slug)
-			w.items = w.client.Engine.Downloads.Snapshot()
-			w.passes = w.client.Engine.Downloads.Passes()
-			w.syncFinished(slug, err, team)
+			delete(w.jobs, id)
+			w.readTransfers()
+			w.syncFinished(id, err, team)
 			if err == nil {
-				w.reports[slug] = report
+				w.reports[id] = report
 			}
 			w.refreshCatalog(nil)
 		}
 	})
 }
 
-func (w *Workspace) pause(slug string) {
-	w.paused[slug] = true
-	if cancel := w.jobs[slug]; cancel != nil {
+func (w *Workspace) pause(id string) {
+	w.paused[id] = true
+	if cancel := w.jobs[id]; cancel != nil {
 		cancel()
 	}
 }
@@ -675,11 +696,11 @@ func (w *Workspace) importShow() {
 	ctx, cancel := context.WithCancel(w.ctx)
 	w.importCancel = cancel
 	source, team, kind, generation := w.importSource, w.importTeam, w.importKind, w.generation
-	var slug string
+	var id string
 	w.launch(func(context.Context) func() {
 		_, report, err := w.client.Import(ctx, source, team, kind, func(event s.ImportEvent) {
 			if event.Show != nil {
-				slug = event.Show.Slug
+				id = event.Show.Id
 			}
 			w.deliver(generation, func() {
 				w.preparation = event
@@ -687,7 +708,7 @@ func (w *Workspace) importShow() {
 					show := *event.Show
 					index := slices.IndexFunc(
 						w.catalog.Shows,
-						func(item p.Show) bool { return item.Slug == show.Slug },
+						func(item p.Show) bool { return item.Id == show.Id },
 					)
 					if index < 0 {
 						w.catalog.Shows = append(w.catalog.Shows, show)
@@ -695,21 +716,21 @@ func (w *Workspace) importShow() {
 						w.catalog.Shows[index] = show
 					}
 					w.team = show.TeamId
-					w.selectShow(show.Slug)
+					w.selectShow(show.Id)
 					w.creating, w.importOpen, w.importSource = false, false, ""
-					w.jobs[show.Slug] = cancel
+					w.jobs[show.Id] = cancel
 				}
 			})
 		})
 		return func() {
 			w.creating = false
-			if slug != "" {
-				delete(w.jobs, slug)
+			if id != "" {
+				delete(w.jobs, id)
 			}
-			w.items = w.client.Engine.Downloads.Snapshot()
+			w.readTransfers()
 			w.showError(err, team)
-			if err == nil && slug != "" {
-				w.reports[slug] = report
+			if err == nil && id != "" {
+				w.reports[id] = report
 			}
 			w.refreshCatalog(nil)
 		}
@@ -856,10 +877,10 @@ type episodeRow struct {
 	key, title, source, status, reason string
 	duration                           *int64
 	published                          *int64
-	// phase is where a recording not yet on Listenbox is, with its upload's
-	// progress; an episode on Listenbox has none.
-	phase                 s.Phase
-	uploaded, uploadTotal int64
+	// phase is where a recording not yet on Listenbox is, and shares how much
+	// of each stage it is through; an episode on Listenbox has none.
+	phase  s.Phase
+	shares s.StageShares
 }
 
 func (w *Workspace) rows() []episodeRow {
@@ -895,13 +916,16 @@ func (w *Workspace) rows() []episodeRow {
 			},
 		)
 	}
-	return append(rows, pendingEpisodeRows(bySource, seen)...)
+	return append(rows, pendingEpisodeRows(bySource, seen, !w.notImported)...)
 }
 
-func pendingEpisodeRows(bySource map[string]s.Download, seen map[string]bool) []episodeRow {
+// pendingEpisodeRows are the recordings Listenbox's list does not have. With
+// landed, those this session imported stay in view until the list has them.
+func pendingEpisodeRows(bySource map[string]s.Download, seen map[string]bool, landed bool) []episodeRow {
 	var pending []s.Download
 	for source, item := range bySource {
-		if !seen[source] && item.Phase != s.Complete() {
+		complete := item.Phase == s.Complete()
+		if !seen[source] && (!complete || landed && item.Attempt > 0 && !item.Earlier) {
 			pending = append(pending, item)
 		}
 	}
@@ -920,15 +944,14 @@ func pendingEpisodeRows(bySource map[string]s.Download, seen map[string]bool) []
 		rows = append(
 			rows,
 			episodeRow{
-				key:         item.ID,
-				title:       item.Title,
-				source:      item.SourceURL,
-				status:      item.Phase.String(),
-				reason:      reason,
-				duration:    item.DurationSeconds,
-				phase:       item.Phase,
-				uploaded:    item.Uploaded,
-				uploadTotal: item.UploadTotal,
+				key:      item.ID,
+				title:    item.Title,
+				source:   item.SourceURL,
+				status:   item.Phase.String(),
+				reason:   reason,
+				duration: item.DurationSeconds,
+				phase:    item.Phase,
+				shares:   item.Shares,
 			},
 		)
 	}

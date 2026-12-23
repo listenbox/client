@@ -152,7 +152,7 @@ func (w *Workspace) teamItems(c *ui.Context, m ui.MenuParts, shown *p.ClientTeam
 		}).Clicked() {
 			w.team, w.selected = team.Id, ""
 			if shows := w.visibleShows(); len(shows) > 0 {
-				w.selectShow(shows[0].Slug)
+				w.selectShow(shows[0].Id)
 			}
 		}
 	}).FillWidth().Height(min(menuListHeight, float32(count*menuItemHeight))).Label("Team list")

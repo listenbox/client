@@ -56,6 +56,21 @@ func liveConfig(t *testing.T) Config {
 	return config
 }
 
+// linkedShow is the ID of the podcast with slug, which api then knows.
+func linkedShow(t *testing.T, api *API, slug string) string {
+	t.Helper()
+	var shows []p.Show
+	requireNoError(t, api.JSON(t.Context(), "GET", "/s/shows", nil, &shows))
+	api.slugs.learn(shows...)
+	for _, show := range shows {
+		if show.Slug == slug {
+			return show.Id
+		}
+	}
+	t.Fatalf("no podcast has the slug %q", slug)
+	return ""
+}
+
 type pipelineSettings struct{ Slug, Control, Prelude, Mock string }
 
 func liveSettings(t *testing.T, config Config, file string, out any) {
@@ -197,7 +212,8 @@ func TestLivePipelineStall(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	var report Report
-	go func() { var err error; report, err = engine.Once(ctx, api, settings.Slug); done <- err }()
+	show := linkedShow(t, api, settings.Slug)
+	go func() { var err error; report, err = engine.Once(ctx, api, show); done <- err }()
 	waitDownloads(t, engine.Downloads, func(items []Download) bool {
 		return phaseCount(items, Uploading()) == 2 && phaseCount(items, WaitingToUpload()) == 1
 	})
@@ -325,14 +341,15 @@ func TestLiveDownloadAdaptation(t *testing.T) {
 	defer engine.Close()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
+	prelude, show := linkedShow(t, api, settings.Prelude), linkedShow(t, api, settings.Slug)
 	var group errgroup.Group
-	group.Go(func() error { _, err := engine.Once(ctx, api, settings.Prelude); return err })
+	group.Go(func() error { _, err := engine.Once(ctx, api, prelude); return err })
 	waitDownloads(
 		t,
 		engine.Downloads,
 		func(items []Download) bool { return phaseCount(items, Uploading()) == 2 },
 	)
-	group.Go(func() error { _, err := engine.Once(ctx, api, settings.Slug); return err })
+	group.Go(func() error { _, err := engine.Once(ctx, api, show); return err })
 	waitDownloads(t, engine.Downloads, func(items []Download) bool {
 		if phaseCount(items, Uploading()) != 2 {
 			return false
@@ -479,15 +496,18 @@ func TestLiveNetworkRecovery(t *testing.T) {
 	}
 	httpClient := &http.Client{Transport: transport}
 	defer transport.CloseIdleConnections()
+	// Known before the counted requests begin.
+	show, known := linkedShow(t, api, settings.Slug), api.slugs
 	api, err = NewAPIWithClients(config, httpClient, api.UploadHTTP)
 	requireNoError(t, err)
+	api.slugs = known
 	engine := NewEngine(nil)
 	defer engine.Close()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done := make(chan error, 1)
 	var report Report
-	go func() { var err error; report, err = engine.Once(ctx, api, settings.Slug); done <- err }()
+	go func() { var err error; report, err = engine.Once(ctx, api, show); done <- err }()
 	stopped := false
 	var result error
 	guard := time.NewTimer(4 * time.Second)
@@ -524,9 +544,9 @@ work:
 	items := engine.Downloads.Snapshot()
 	db, err := engine.Database(t.Context(), config)
 	requireNoError(t, err)
-	lastSynced, err := db.LastSynced(t.Context(), config.APIOrigin, settings.Slug)
+	lastSynced, err := db.LastSynced(t.Context(), config.APIOrigin, show)
 	requireNoError(t, err)
-	saved, err := db.Items(t.Context(), config.APIOrigin, settings.Slug)
+	saved, err := db.Items(t.Context(), config.APIOrigin, show)
 	requireNoError(t, err)
 	if (lastSynced != nil) != (result == nil) {
 		t.Fatal("interrupted work changed successful sync completion")

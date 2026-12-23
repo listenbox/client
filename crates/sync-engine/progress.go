@@ -27,6 +27,16 @@ func TransferTotals(sent, total int64) string {
 	return fmt.Sprintf("%.1f / %.1f MB", float64(sent)/megabyte, float64(total)/megabyte)
 }
 
+// TransferSpeed formats bytes per second in MB/s, with a decimal under ten.
+func TransferSpeed(perSecond int64) string {
+	speed := float64(perSecond) / megabyte
+	const wholeFrom = 10
+	if speed < wholeFrom {
+		return fmt.Sprintf("%.1f MB/s", speed)
+	}
+	return fmt.Sprintf("%.0f MB/s", speed)
+}
+
 type Phase struct{ value string }
 
 const (
@@ -47,6 +57,7 @@ const (
 const (
 	mediaStage        = 2
 	networkStageCount = 2
+	stageCount        = 3
 )
 
 func Queued() Phase           { return Phase{phaseQueued} }
@@ -88,6 +99,22 @@ func (p Phase) Active() bool {
 	return p.value != "" && p != Complete() && p != Skipped() && p != Failed() && p != Queued()
 }
 
+// StageShares is how much of each stage of its import an episode is through,
+// from 0 to 1. A stage keeps its share while the episode waits, is paused or
+// is retried, so it never shows less than what is saved.
+type StageShares struct{ Download, Prepare, Upload float64 }
+
+func (s *StageShares) of(stage Stage) *float64 {
+	switch stage {
+	case UploadStage():
+		return &s.Upload
+	case PrepareStage():
+		return &s.Prepare
+	default:
+		return &s.Download
+	}
+}
+
 type Download struct {
 	ID, SourceID, SourceTitle, SourceURL, Title string
 	DurationSeconds                             *int64
@@ -98,8 +125,22 @@ type Download struct {
 	Received, Total, Uploaded, UploadTotal      int64
 	Started                                     time.Time
 	Ranges                                      []ByteRange
-	rate                                        trafficRate
+	Shares                                      StageShares
+	// Earlier is an episode a finished sync imported before this one began:
+	// none of this sync's work.
+	Earlier bool
+	rate    trafficRate
+	// audio is an audio podcast's episode, which takes no video encoding.
+	audio  bool
+	stream streamSpan
+	// segments counts a post-live stream's segments, whose bytes are unknown
+	// until they arrive, and segmentsDone those that have.
+	segments, segmentsDone int64
 }
+
+// streamSpan is the part of the download stage that the stream being
+// downloaded fills: a video's picture and its audio come one after the other.
+type streamSpan struct{ from, width float64 }
 
 type trafficRate struct {
 	since, lastProgress time.Time
@@ -129,6 +170,39 @@ func (r *trafficRate) current(now time.Time) int64 {
 }
 func (d Download) BytesPerSecond(now time.Time) int64 { return d.rate.current(now) }
 
+// downloaded is the download stage's share, from what the current stream has.
+func (d Download) downloaded() float64 {
+	share := 0.0
+	switch {
+	case d.Total > 0:
+		share = float64(d.Received) / float64(d.Total)
+	case d.segments > 0:
+		share = float64(d.segmentsDone) / float64(d.segments)
+	}
+	return d.stream.from + d.stream.width*share
+}
+
+// leaveWaiting puts an unfinished episode off to the next sync, not failed.
+func leaveWaiting(item *Download) {
+	item.Phase, item.Error = Queued(), ""
+	if item.Shares.Prepare < 1 {
+		// An encode cut short starts over.
+		item.Shares.Prepare = 0
+	}
+}
+
+// sentUnpublished is as far as an upload gets on bytes alone: Listenbox still
+// has to publish the episode.
+const sentUnpublished = 0.99
+
+// sent is the upload stage's share.
+func (d Download) sent() float64 {
+	if d.UploadTotal <= 0 {
+		return 0
+	}
+	return min(float64(d.Uploaded)/float64(d.UploadTotal), sentUnpublished)
+}
+
 type ByteRange struct {
 	Start, End, Received int64
 	Complete             bool
@@ -152,6 +226,7 @@ type DownloadManager struct {
 	mu                        sync.Mutex
 	items                     map[string]Download
 	passes                    map[string]Pass
+	paces                     map[string]*[stageCount]pace
 	Changed                   func()
 	changed                   chan struct{}
 	adaptive                  networkLimits
@@ -167,6 +242,7 @@ func newDownloadManager(clock clockwork.Clock) *DownloadManager {
 	return &DownloadManager{
 		items:     make(map[string]Download),
 		passes:    make(map[string]Pass),
+		paces:     make(map[string]*[stageCount]pace),
 		changed:   make(chan struct{}),
 		adaptive:  newNetworkLimits(),
 		clock:     clock,
@@ -200,7 +276,12 @@ func (m *DownloadManager) Snapshot() []Download {
 	return items
 }
 
-func (m *DownloadManager) Clear() { m.mu.Lock(); m.items = make(map[string]Download); m.mu.Unlock() }
+func (m *DownloadManager) Clear() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.items = make(map[string]Download)
+	m.paces = make(map[string]*[stageCount]pace)
+}
 
 // Passes is the pass each show's sync is running, by show.
 func (m *DownloadManager) Passes() map[string]Pass {
@@ -258,10 +339,13 @@ func (m *DownloadManager) update(id string, change func(*Download)) {
 	}
 }
 
+// enqueue lists a sync's videos. finished is whether an earlier sync finished:
+// until one has, the episodes a stopped import left behind are part of it.
 func (m *DownloadManager) enqueue(
 	show, title string,
 	videos []Video,
 	existing map[string]bool,
+	audio, finished bool,
 ) []string {
 	var additions []string
 	for i, video := range videos {
@@ -275,6 +359,12 @@ func (m *DownloadManager) enqueue(
 		}
 		m.update(id, func(item *Download) {
 			now := m.clock.Now()
+			shares := item.Shares
+			if phase == Complete() {
+				shares = StageShares{Download: 1, Prepare: 1, Upload: 1}
+			} else if item.Phase == Complete() {
+				shares = StageShares{}
+			}
 			*item = Download{
 				ID:              id,
 				SourceID:        show,
@@ -285,6 +375,9 @@ func (m *DownloadManager) enqueue(
 				Position:        &position,
 				Phase:           phase,
 				Started:         now,
+				Shares:          shares,
+				Earlier:         phase == Complete() && finished,
+				audio:           audio,
 				rate:            trafficRate{since: now, lastProgress: now},
 			}
 		})
@@ -305,6 +398,7 @@ func (m *DownloadManager) rangeProgress(id string, start, received int64, comple
 			item.Received += received - r.Received
 			item.Ranges[i].Received = received
 			item.Ranges[i].Complete = complete
+			m.advanceLocked(&item, DownloadStage(), item.downloaded(), network)
 			break
 		}
 	}
@@ -318,8 +412,8 @@ func (m *DownloadManager) rangeProgress(id string, start, received int64, comple
 	}
 }
 
-// streamProgress counts bytes of a download whose length is unknown until
-// it finishes, such as the segments of a post-live recording.
+// streamProgress counts one segment of a post-live recording, whose length is
+// unknown until it finishes.
 func (m *DownloadManager) streamProgress(id string, received int64, network bool) {
 	m.mu.Lock()
 	item := m.items[id]
@@ -328,6 +422,8 @@ func (m *DownloadManager) streamProgress(id string, received int64, network bool
 		item.rate.record(received, m.clock.Now())
 	}
 	item.Received += received
+	item.segmentsDone++
+	m.advanceLocked(&item, DownloadStage(), item.downloaded(), network)
 	m.items[id] = item
 	m.sampleLocked()
 	m.signalLocked()
@@ -343,6 +439,7 @@ func (m *DownloadManager) uploadProgress(id string, count int64) {
 	item := m.items[id]
 	item.Uploaded = min(item.UploadTotal, item.Uploaded+count)
 	item.rate.record(count, m.clock.Now())
+	m.advanceLocked(&item, UploadStage(), item.sent(), true)
 	m.items[id] = item
 	m.bytes[1] += count
 	m.sampleLocked()
@@ -371,6 +468,7 @@ func (m *DownloadManager) sampleLocked() {
 		}
 	}
 	m.adaptive.sample(observations)
+	m.samplePacesLocked(elapsed)
 	m.bytes = [2]int64{}
 	m.failed = [2]bool{}
 	m.populationChanged = [2]bool{}

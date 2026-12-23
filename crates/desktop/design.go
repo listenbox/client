@@ -246,7 +246,9 @@ const (
 	coverGlowLift    = 38
 	activityDot      = 6
 	progressHeight   = 2
-	releasedColumn   = 128 // a date, or the state of a recording on its way
+	stageGap         = 2   // between a recording's stages in its progress
+	stageLift        = 5   // between a recording's state and its progress
+	releasedColumn   = 136 // a date, or the state of a recording on its way
 	durationColumn   = 72
 	columnGap        = 16
 	badgeHeight      = 18
@@ -386,15 +388,19 @@ func activityMark(c *ui.Context) {
 	ui.Box(c).Size(activityDot, activityDot).Shrink(0).Radius(activityDot).Background(tokens(c).activity)
 }
 
-// progressLine is the thin periwinkle line of a running sync; a negative
-// ratio slides while the total is not known yet.
-func progressLine(c *ui.Context, ratio float64, label string) {
+// progressLine is the thin line of a sync, periwinkle while it runs and grey
+// at rest; a negative ratio slides while the total is not known yet.
+func progressLine(c *ui.Context, ratio float64, moving bool, label string) ui.Element {
 	d := tokens(c)
-	ui.Progress(c, ratio).
+	color := d.fgFaint
+	if moving {
+		color = d.activity
+	}
+	return ui.Progress(c, ratio).
 		FillWidth().
 		Height(progressHeight).
 		Radius(radiusLine).
-		TextColor(d.activity).
+		TextColor(color).
 		Background(d.well).
 		Label(label)
 }

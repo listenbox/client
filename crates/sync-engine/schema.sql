@@ -1,3 +1,6 @@
+-- A show_slug column holds the podcast's ID. Clients up to 1.0.36 kept its slug
+-- there; adoptShows moves those rows. Renaming the column would rebuild every
+-- journal for a name.
 CREATE TABLE transfers (
     origin TEXT NOT NULL,
     show_slug TEXT NOT NULL,

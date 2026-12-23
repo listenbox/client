@@ -79,6 +79,7 @@ type API struct {
 	Public     *p.Client
 	Clock      clockwork.Clock
 	youtubeJS  *youtubeJSUpdates
+	slugs      *showSlugs
 }
 
 type StoredAuth struct {
@@ -166,6 +167,7 @@ func NewAPIWithClients(config Config, httpClient, upload *http.Client) (*API, er
 		HTTP:       httpClient,
 		UploadHTTP: upload,
 		Clock:      clockwork.NewRealClock(),
+		slugs:      new(showSlugs),
 	}
 	client, err := p.NewClient(
 		p.ClientOptions{BaseURL: config.APIOrigin},

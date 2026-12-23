@@ -3,6 +3,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -193,7 +194,7 @@ func (w *Workspace) library(c *ui.Context) {
 			Radius(radiusControl).
 			AlignItems(ui.Center).
 			Label(show.Title)
-		chosen := show.Slug == w.selected
+		chosen := show.Id == w.selected
 		switch {
 		case chosen:
 			row.Background(d.selected)
@@ -208,7 +209,7 @@ func (w *Workspace) library(c *ui.Context) {
 			})
 		})
 		if row.Clicked() {
-			w.selectShow(show.Slug)
+			w.selectShow(show.Id)
 		}
 	}).Grow(1).MinHeight(0).Padding(d.md, railInset).Gap(rowGap).Label("Podcast library")
 }
@@ -218,23 +219,23 @@ func (w *Workspace) library(c *ui.Context) {
 // otherwise.
 func (w *Workspace) libraryStatus(c *ui.Context, show p.Show) {
 	d := tokens(c)
-	counts := w.progress(show.Slug)
+	counts := w.progress(show.Id)
 	label, color, active := episodeCount(show.EpisodeCount), d.fgSoft, false
 	switch {
 	case s.PublishesToYouTube(show):
 		label, color = "Publishing to YouTube", d.fgFaint
-	case w.paused[show.Slug]:
+	case w.paused[show.Id]:
 		label, color = "Paused", d.fgFaint
-	case w.jobs[show.Slug] != nil:
+	case w.jobs[show.Id] != nil:
 		label, active = "Syncing…", true
-		if pass, running := w.passes[show.Slug]; running {
+		if pass, running := w.passes[show.Id]; running {
 			label = passProgress(pass, true)
 		} else if counts.total > 0 {
-			label = fmt.Sprintf("Syncing · %d of %d", counts.complete, counts.total)
+			label = "Syncing · " + percent(w.outlooks[show.Id].Done)
 		}
-	case w.failures[show.Slug].text != "":
+	case w.failures[show.Id].text != "":
 		label, color = "Couldn't sync", d.dangerText
-	case w.busy[show.Slug]:
+	case w.busy[show.Id]:
 		label, color = "Syncing in another app", d.fgFaint
 	case counts.failed > 0:
 		label, color = notImportedCount(counts.failed), d.dangerText
@@ -298,10 +299,10 @@ func (w *Workspace) contentBody(c *ui.Context) {
 	case w.settingsOpen:
 	case w.errorText != "":
 		w.notice(c, failure{w.errorText, w.upgradeURL, w.signInRequired}, func() { w.errorText = "" })
-	case show != nil && !w.importOpen && !w.creating && w.failures[show.Slug].text != "":
+	case show != nil && !w.importOpen && !w.creating && w.failures[show.Id].text != "":
 		// A podcast's sync failure shows on that podcast's page only.
-		slug := show.Slug
-		w.notice(c, w.failures[slug], func() { delete(w.failures, slug) })
+		id := show.Id
+		w.notice(c, w.failures[id], func() { delete(w.failures, id) })
 	}
 	switch {
 	case w.settingsOpen:
@@ -385,18 +386,40 @@ func (w *Workspace) coverView(c *ui.Context, target string, size float32) {
 	})
 }
 
-// syncCounts is what this session knows of one podcast's imports.
+// syncCounts is what this session knows of one podcast's imports: how many
+// episodes its sync imports, where those are, and earlier, how many a finished
+// sync already had.
 type syncCounts struct {
-	complete, total, unfinished, failed int
-	sent, bytes                         int64
+	complete, total, unfinished, failed, earlier int
+	downloading, preparing, waiting, uploading   int
+}
+
+// add counts one of the sync's episodes, at the stage it is in.
+func (counts *syncCounts) add(phase s.Phase) {
+	counts.total++
+	if phase.Active() || phase == s.Queued() {
+		counts.unfinished++
+	}
+	switch phase {
+	case s.Complete():
+		counts.complete++
+	case s.Resolving(), s.Downloading():
+		counts.downloading++
+	case s.Preparing():
+		counts.preparing++
+	case s.WaitingToPrepare(), s.WaitingToUpload(), s.Retrying():
+		counts.waiting++
+	case s.Uploading(), s.Publishing():
+		counts.uploading++
+	}
 }
 
 // progress counts a podcast's recordings in this session's transfers, and
 // those not imported in its saved state when it is the one shown.
-func (w *Workspace) progress(slug string) syncCounts {
+func (w *Workspace) progress(id string) syncCounts {
 	var counts syncCounts
 	failed := make(map[string]bool)
-	if slug == w.selected {
+	if id == w.selected {
 		for _, item := range w.state.Items {
 			if item.Reason != "" || item.Error != "" {
 				failed[item.SourceURL] = true
@@ -404,21 +427,17 @@ func (w *Workspace) progress(slug string) syncCounts {
 		}
 	}
 	for _, item := range w.items {
-		if item.SourceID != slug {
+		if item.SourceID != id {
 			continue
 		}
-		counts.total++
-		if item.Phase == s.Complete() {
-			counts.complete++
+		if item.Earlier {
+			counts.earlier++
+			continue
 		}
-		if item.Phase.Active() || item.Phase == s.Queued() {
-			counts.unfinished++
-		}
+		counts.add(item.Phase)
 		if item.Reason != "" || item.Error != "" {
 			failed[item.SourceURL] = true
 		}
-		counts.sent += item.Uploaded
-		counts.bytes += item.UploadTotal
 	}
 	counts.failed = len(failed)
 	return counts
@@ -444,8 +463,8 @@ func (w *Workspace) podcast(c *ui.Context, show p.Show) {
 		})
 	})
 	w.facts(c, show)
-	counts := w.progress(show.Slug)
-	syncing := w.jobs[show.Slug] != nil
+	counts := w.progress(show.Id)
+	syncing := w.jobs[show.Id] != nil
 	ui.Column(c).FillWidth().Gap(d.md).Margin(sectionGap, 0, 0, 0).Children(func() {
 		w.syncStatus(c, show, counts, syncing)
 	})
@@ -520,8 +539,9 @@ func dayLabel(day time.Time) string {
 	return local.Format("Jan 2, 2006")
 }
 
-// syncStatus is the sync sentence, a detail line under it, its action, and
-// the progress line while a sync runs; the rows it counts follow it.
+// syncStatus is the sync sentence, a detail line under it, its action, and,
+// while a sync runs, the progress line over what is moving right now; the rows
+// it counts follow it.
 func (w *Workspace) syncStatus(c *ui.Context, show p.Show, counts syncCounts, syncing bool) {
 	d := tokens(c)
 	ui.Row(c).FillWidth().Gap(d.lg).AlignItems(ui.Center).Children(func() {
@@ -533,7 +553,7 @@ func (w *Workspace) syncStatus(c *ui.Context, show p.Show, counts syncCounts, sy
 		case syncing:
 			w.syncingStatus(c, show, counts)
 		default:
-			w.idleStatus(c, show)
+			w.idleStatus(c, show, counts)
 		}
 	})
 	if show.HasActiveSubscription && !s.PublishesToYouTube(show) {
@@ -542,20 +562,100 @@ func (w *Workspace) syncStatus(c *ui.Context, show p.Show, counts syncCounts, sy
 }
 
 // syncProgress is the line under the sync sentence. A finished sync leaves no
-// queued or active media, so the line goes and the sentence stays. Byte
-// totals grow as each episode is prepared, so only the item count is a stable
-// base for overall progress; once the imports are in, the running pass's
-// episodes are.
+// queued or active media, so the line goes and the sentence stays. The line
+// is the engine's outlook, which moves with every episode's download,
+// preparation and upload; once the imports are in, it follows the running
+// pass's episodes.
 func (w *Workspace) syncProgress(c *ui.Context, show p.Show, counts syncCounts, syncing bool) {
-	pass, passing := w.passes[show.Slug]
+	pass, passing := w.passes[show.Id]
 	switch {
 	case syncing && passing:
-		progressLine(c, float64(pass.Done)/float64(pass.Total), passProgress(pass, false))
+		progressLine(c, float64(pass.Done)/float64(pass.Total), true, passProgress(pass, false))
 	case counts.total > 0 && (syncing || counts.unfinished > 0):
-		progressLine(c, float64(counts.complete)/float64(counts.total), "Imported episode progress")
+		outlook := w.outlooks[show.Id]
+		progressLine(c, outlook.Done, syncing, "Imported episode progress")
+		if moving := movingNow(counts, outlook); syncing && moving != "" {
+			typeSmall.set(c, ui.Text(c, moving)).TextColor(tokens(c).fgFaint).FontFeatures("tnum")
+		}
 	case syncing:
-		progressLine(c, -1, "Syncing with YouTube")
+		progressLine(c, -1, true, "Syncing with YouTube")
 	}
+}
+
+// importedSoFar is how many of the sync's episodes are on Listenbox and how
+// much of all its work is done. A podcast that finished a sync before counts
+// only its new episodes.
+func importedSoFar(counts syncCounts, outlook s.Outlook) string {
+	noun := ""
+	if counts.earlier > 0 {
+		noun = " new episodes"
+		if counts.total == 1 {
+			noun = " new episode"
+		}
+	}
+	return fmt.Sprintf("%d of %d%s imported · %s", counts.complete, counts.total, noun, percent(outlook.Done))
+}
+
+// percent rounds down, so 100% means done. Under ten it keeps a tenth: a long
+// import's first percent takes minutes, and those are when it must be seen to
+// move.
+func percent(share float64) string {
+	const wholeFrom = 0.1
+	if share < wholeFrom {
+		return fmt.Sprintf("%.1f%%", math.Floor(share*1000)/10) //nolint:mnd // Tenths of a percent.
+	}
+	return fmt.Sprintf("%d%%", int(share*100)) //nolint:mnd // A percentage.
+}
+
+// timeLeft is how much longer a sync takes, no finer than an estimate is
+// worth.
+func timeLeft(outlook s.Outlook) string {
+	if outlook.Left <= 0 {
+		return "estimating time left"
+	}
+	about := "about "
+	if outlook.AtLeast {
+		about = "at least "
+	}
+	const (
+		fewMinutes = 10
+		coarse     = 5
+		half       = 30 * time.Minute
+	)
+	minutes := int(math.Ceil(outlook.Left.Minutes()))
+	halves := outlook.Left.Round(half).Hours()
+	switch {
+	case minutes <= 1:
+		return about + "a minute left"
+	case minutes <= fewMinutes:
+		return fmt.Sprintf("%s%d minutes left", about, minutes)
+	case outlook.Left <= time.Hour-coarse*time.Minute:
+		return fmt.Sprintf("%s%d minutes left", about, (minutes+coarse-1)/coarse*coarse)
+	case halves <= 1:
+		return about + "an hour left"
+	}
+	return about + strconv.FormatFloat(halves, 'f', -1, 64) + " hours left"
+}
+
+// movingNow is what a sync is doing at this moment, stage by stage, so a long
+// import is seen to work before its first episode lands.
+func movingNow(counts syncCounts, outlook s.Outlook) string {
+	var parts []string
+	add := func(count int, stage string, speed int64) {
+		if count == 0 {
+			return
+		}
+		part := fmt.Sprintf("%d %s", count, stage)
+		if speed > 0 {
+			part += " at " + s.TransferSpeed(speed)
+		}
+		parts = append(parts, part)
+	}
+	add(counts.downloading, "downloading", outlook.Receiving)
+	add(counts.preparing, "preparing", 0)
+	add(counts.uploading, "uploading", outlook.Sending)
+	add(counts.waiting, "waiting", 0)
+	return strings.Join(parts, " · ")
 }
 
 // passProgress is a running pass's line: what it adds to the episodes, named
@@ -625,27 +725,31 @@ func (w *Workspace) publishingStatus(c *ui.Context, show p.Show) {
 
 func (w *Workspace) syncingStatus(c *ui.Context, show p.Show, counts syncCounts) {
 	detail := ""
-	if pass, running := w.passes[show.Slug]; running {
+	if pass, running := w.passes[show.Id]; running {
 		// Imports are done; the sync is asking YouTube about each episode.
 		detail = passProgress(pass, false)
 	} else if counts.total > 0 {
-		detail = fmt.Sprintf("%d of %d imported", counts.complete, counts.total)
-		if counts.bytes > 0 {
-			detail += " · " + s.TransferTotals(counts.sent, counts.bytes) + " sent"
+		outlook := w.outlooks[show.Id]
+		detail = importedSoFar(counts, outlook)
+		if counts.unfinished > 0 {
+			detail += " · " + timeLeft(outlook)
 		}
 	}
 	syncSentence(c, "Syncing with YouTube", detail)
 	if button(c, "Pause").Clicked() {
-		w.pause(show.Slug)
+		w.pause(show.Id)
 	}
 }
 
-func (w *Workspace) idleStatus(c *ui.Context, show p.Show) {
+func (w *Workspace) idleStatus(c *ui.Context, show p.Show, counts syncCounts) {
 	heading, detail, action := "Not synced yet", "", syncNowLabel
 	switch {
-	case w.paused[show.Slug]:
+	case w.paused[show.Id]:
 		heading, action = "Paused for this session", "Resume"
-	case w.busy[show.Slug]:
+		if counts.unfinished > 0 {
+			detail = importedSoFar(counts, w.outlooks[show.Id])
+		}
+	case w.busy[show.Id]:
 		heading = "Syncing in another Listenbox app"
 		detail = "Another Listenbox app on this computer is syncing this podcast. " +
 			"This one syncs it again within the hour."
@@ -658,7 +762,7 @@ func (w *Workspace) idleStatus(c *ui.Context, show p.Show) {
 	}
 	syncSentence(c, heading, detail)
 	if button(c, action).Clicked() {
-		w.sync(show.Slug)
+		w.sync(show.Id)
 	}
 }
 
@@ -674,7 +778,7 @@ func (w *Workspace) episodeSection(c *ui.Context, show p.Show, rows []episodeRow
 			if button(c, "Retry imports").
 				Disabled(!show.HasActiveSubscription || syncing || s.PublishesToYouTube(show)).
 				Clicked() {
-				w.sync(show.Slug)
+				w.sync(show.Id)
 			}
 		}
 	})
@@ -703,15 +807,18 @@ func (w *Workspace) episodeSection(c *ui.Context, show p.Show, rows []episodeRow
 	w.episodeTable(c, groupEpisodes(rows))
 }
 
-// episodeLine is one line of the episode table: a group's label, or a row.
+// episodeLine is one line of the episode table: a group's label with how many
+// rows it has, or a row.
 type episodeLine struct {
 	group string
+	count int
 	row   episodeRow
 }
 
 // The episode table's groups, in their order.
 const (
 	groupMoving = iota
+	groupQueued
 	groupNotImported
 	groupImported
 )
@@ -719,25 +826,30 @@ const (
 // episodeGroupLabels name the groups in their order.
 var episodeGroupLabels = [...]string{
 	groupMoving:      "In progress",
+	groupQueued:      "Queued",
 	groupNotImported: "Not imported",
 	groupImported:    "Imported",
 }
 
-// episodeGroup is where a row belongs: still on its way, not imported, or on
-// Listenbox.
+// episodeGroup is where a row belongs: on its way, waiting for its turn, not
+// imported, or on Listenbox. A pause leaves the recordings it stopped partway
+// where they were.
 func episodeGroup(row episodeRow) int {
 	switch {
-	case row.reason != "" || row.phase == s.Failed() || row.phase == s.Skipped():
+	case row.reason != "" && !row.phase.Active() || row.phase == s.Failed() || row.phase == s.Skipped():
 		return groupNotImported
-	case row.phase.Active() || row.phase == s.Queued():
+	case row.phase.Active() || row.partway():
 		return groupMoving
+	case row.phase == s.Queued():
+		return groupQueued
 	}
 	return groupImported
 }
 
-// groupEpisodes leads with the recordings still on their way, then those not
-// imported, then the episodes on Listenbox in the API's order. Labels show
-// only when there is more than one group.
+// groupEpisodes leads with the recordings on their way, so what moves is on
+// screen however long the queue is, then the queue, then those not imported,
+// then the episodes on Listenbox in the API's order. Labels show only when
+// there is more than one group.
 func groupEpisodes(rows []episodeRow) []episodeLine {
 	var groups [len(episodeGroupLabels)][]episodeRow
 	for _, row := range rows {
@@ -753,7 +865,7 @@ func groupEpisodes(rows []episodeRow) []episodeLine {
 	lines := make([]episodeLine, 0, len(rows)+len(groups))
 	for index, group := range groups {
 		if len(group) > 0 && present > 1 {
-			lines = append(lines, episodeLine{group: episodeGroupLabels[index]})
+			lines = append(lines, episodeLine{group: episodeGroupLabels[index], count: len(group)})
 		}
 		for _, row := range group {
 			lines = append(lines, episodeLine{row: row})
@@ -776,8 +888,9 @@ func (w *Workspace) episodeTable(c *ui.Context, lines []episodeLine) {
 	ui.List(c, &w.episodeList, len(lines), func(index int) {
 		line := lines[index]
 		if line.group != "" {
-			typeColumn.set(c, ui.Text(c.Key("group:"+line.group), line.group)).
+			typeColumn.set(c, ui.Text(c.Key("group:"+line.group), fmt.Sprintf("%s · %d", line.group, line.count))).
 				TextColor(d.fgFaint).
+				FontFeatures("tnum").
 				Padding(d.lg, 0, d.xs, 0)
 			return
 		}
@@ -828,17 +941,17 @@ func episodeTitle(c *ui.Context, row episodeRow) {
 	startAligned(c, typeBody.set(c, title).SingleLine().Shrink(1).MinWidth(0))
 }
 
-// episodeReleased fills the Released column: a recording's state while it
-// is on its way or an episode's when it is not published, led by the
-// activity dot while it moves, and otherwise its release date.
+// episodeReleased fills the Released column: a recording's state over its
+// progress while it is on its way, an episode's state when it is not
+// published, and otherwise its release date.
 func episodeReleased(c *ui.Context, row episodeRow) {
 	d := tokens(c)
 	if state := row.state(); state != "" {
-		ui.Row(c).Gap(markGap).AlignItems(ui.Center).MinWidth(0).Children(func() {
-			if row.phase.Active() {
-				activityMark(c)
-			}
+		ui.Column(c).Grow(1).MinWidth(0).Gap(stageLift).Children(func() {
 			typeSmall.set(c, ui.Text(c, state)).TextColor(d.fgSoft).FontFeatures("tnum").SingleLine()
+			if row.phase.Active() || row.partway() {
+				stageProgress(c, row)
+			}
 		})
 		return
 	}
@@ -850,14 +963,49 @@ func episodeReleased(c *ui.Context, row episodeRow) {
 	}
 }
 
+// stageProgress is a recording's way to Listenbox in three parts: its
+// download, its preparation and its upload. It is periwinkle while the
+// recording moves and grey while it waits for its turn.
+func stageProgress(c *ui.Context, row episodeRow) {
+	moving := row.moving()
+	ui.Row(c).FillWidth().Gap(stageGap).Children(func() {
+		for _, stage := range []struct {
+			label string
+			share float64
+		}{
+			{"downloaded", row.shares.Download},
+			{"prepared", row.shares.Prepare},
+			{"uploaded", row.shares.Upload},
+		} {
+			progressLine(c, stage.share, moving, row.title+" "+stage.label).Width(0).Grow(1)
+		}
+	})
+}
+
+// moving is whether a recording is being worked on now, and not waiting for
+// its next stage, a retry or its turn.
+func (row episodeRow) moving() bool {
+	switch row.phase {
+	case s.Resolving(), s.Downloading(), s.Preparing(), s.Uploading(), s.Publishing():
+		return true
+	default:
+		return false
+	}
+}
+
+// partway is whether a recording that waits for its turn has work saved.
+func (row episodeRow) partway() bool {
+	return row.phase == s.Queued() && row.shares != (s.StageShares{})
+}
+
 // phaseLabels say where a recording on its way is.
 var phaseLabels = map[s.Phase]string{
 	s.Queued():           "Queued",
 	s.Resolving():        "Checking",
 	s.Downloading():      "Downloading",
-	s.WaitingToPrepare(): "Waiting",
+	s.WaitingToPrepare(): "Waiting to prepare",
 	s.Preparing():        "Preparing",
-	s.WaitingToUpload():  "Waiting",
+	s.WaitingToUpload():  "Waiting to upload",
 	s.Uploading():        "Uploading",
 	s.Publishing():       "Publishing",
 	s.Retrying():         "Retrying",
@@ -866,10 +1014,11 @@ var phaseLabels = map[s.Phase]string{
 // state is what a row says beside its title: where a recording is on its
 // way, or an episode's status when it is not published.
 func (row episodeRow) state() string {
-	if row.phase == s.Uploading() && row.uploadTotal > 0 {
-		return fmt.Sprintf("Uploading · %d%%", row.uploaded*100/row.uploadTotal)
+	label, moving := phaseLabels[row.phase]
+	if share, measured := row.share(); measured {
+		return fmt.Sprintf("%s · %d%%", label, int(share*100)) //nolint:mnd // A percentage.
 	}
-	if label, moving := phaseLabels[row.phase]; moving {
+	if moving {
 		return label
 	}
 	if row.phase != (s.Phase{}) {
@@ -879,6 +1028,21 @@ func (row episodeRow) state() string {
 		return strings.ToUpper(row.status[:1]) + row.status[1:]
 	}
 	return ""
+}
+
+// share is how much of the stage it is in a recording is through, once that
+// is known.
+func (row episodeRow) share() (float64, bool) {
+	share := 0.0
+	switch row.phase {
+	case s.Downloading():
+		share = row.shares.Download
+	case s.Preparing():
+		share = row.shares.Prepare
+	case s.Uploading():
+		share = row.shares.Upload
+	}
+	return share, share > 0
 }
 
 func sourceKindLabel(kind p.ShowSourceKind) string {
@@ -987,7 +1151,7 @@ func (w *Workspace) importFields(c *ui.Context) {
 		}
 		section(c, "", func() {
 			typeHeading.set(c, ui.Text(c, heading))
-			progressLine(c, -1, heading)
+			progressLine(c, -1, true, heading)
 			if scan := w.preparation.Scan; scan != nil {
 				typeSmall.set(c, ui.Textf(c, "%d videos · %s estimated", scan.Videos, duration(&scan.EstimatedSeconds))).
 					FontFeatures("tnum").

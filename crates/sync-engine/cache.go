@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"time"
@@ -52,19 +53,20 @@ func (c *Client) CachedCatalog(ctx context.Context) (Catalog, bool, error) {
 		c.Config.APIOrigin,
 		credentialKey(c.Config),
 	)
+	c.Engine.slugs.learn(catalog.Shows...)
 	return catalog, found, err
 }
 
 // CachedEpisodes returns the podcast's episode list last fetched with the
 // current credential.
-func (c *Client) CachedEpisodes(ctx context.Context, slug string) ([]p.EpisodeListItem, bool, error) {
+func (c *Client) CachedEpisodes(ctx context.Context, show string) ([]p.EpisodeListItem, bool, error) {
 	var episodes []p.EpisodeListItem
 	found, err := c.readCache(
 		ctx,
 		"SELECT episodes FROM episode_cache WHERE origin IS ? AND show_slug IS ? AND credential IS ?",
 		&episodes,
 		c.Config.APIOrigin,
-		slug,
+		show,
 		credentialKey(c.Config),
 	)
 	return episodes, found, err
@@ -114,14 +116,14 @@ func (c *Client) saveCatalog(ctx context.Context, catalog Catalog) {
 	)
 }
 
-func (c *Client) saveEpisodes(ctx context.Context, slug string, episodes []p.EpisodeListItem) {
+func (c *Client) saveEpisodes(ctx context.Context, show string, episodes []p.EpisodeListItem) {
 	c.saveCache(
 		ctx,
 		"INSERT INTO episode_cache (origin,show_slug,credential,episodes) VALUES (?,?,?,?) "+
 			"ON CONFLICT(origin,show_slug) DO UPDATE SET credential=excluded.credential,episodes=excluded.episodes",
 		episodes,
 		c.Config.APIOrigin,
-		slug,
+		show,
 		credentialKey(c.Config),
 	)
 }
@@ -142,7 +144,19 @@ func (c *Client) clearCache() error {
 	return err
 }
 
-// SyncDue lists the podcasts a launch should sync: those no client finished
+// adoptShows moves the journal's rows of these podcasts to their IDs. The
+// library shows without it: rows left behind move with the next refresh.
+func (c *Client) adoptShows(ctx context.Context, shows []p.Show) {
+	db, err := c.existingDatabase(ctx)
+	if err == nil && db != nil {
+		err = db.adoptShows(ctx, c.Config.APIOrigin, shows...)
+	}
+	if err != nil {
+		slog.Warn("move saved downloads to podcast IDs", "error", err)
+	}
+}
+
+// SyncDue lists the IDs of the podcasts a launch should sync: those no client finished
 // syncing within the scan interval, and those with videos this computer still
 // has queued. The hourly scan syncs every podcast regardless.
 func (c *Client) SyncDue(ctx context.Context, shows []p.Show) ([]string, error) {
@@ -155,7 +169,7 @@ func (c *Client) SyncDue(ctx context.Context, shows []p.Show) ([]string, error) 
 	for _, show := range shows {
 		checked := show.Youtube.LastCheckedAt
 		if checked == nil || now.Sub(time.UnixMilli(*checked)) >= scanInterval {
-			due = append(due, show.Slug)
+			due = append(due, show.Id)
 			continue
 		}
 		if db == nil {
@@ -166,13 +180,13 @@ func (c *Client) SyncDue(ctx context.Context, shows []p.Show) ([]string, error) 
 			context.WithoutCancel(ctx),
 			"SELECT EXISTS (SELECT 1 FROM source_items WHERE origin IS ? AND show_slug IS ? AND phase = ?)",
 			c.Config.APIOrigin,
-			show.Slug,
+			show.Id,
 			phaseQueued,
 		).Scan(&queued); err != nil {
 			return nil, err
 		}
 		if queued {
-			due = append(due, show.Slug)
+			due = append(due, show.Id)
 		}
 	}
 	return due, nil

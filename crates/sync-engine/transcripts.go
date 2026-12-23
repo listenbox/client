@@ -307,11 +307,11 @@ func (r *syncRun) pacedPass(
 	if len(due) == 0 {
 		return 0, nil
 	}
-	r.engine.Downloads.changePass(r.slug, func(running *Pass) bool {
+	r.engine.Downloads.changePass(r.show, func(running *Pass) bool {
 		*running = Pass{Kind: kind, Total: len(due)}
 		return true
 	})
-	defer r.engine.Downloads.changePass(r.slug, func(*Pass) bool { return false })
+	defer r.engine.Downloads.changePass(r.show, func(*Pass) bool { return false })
 	deadline := r.engine.clock.Now().Add(pass)
 	var group errgroup.Group
 	group.SetLimit(transcriptWorkers)
@@ -327,7 +327,7 @@ func (r *syncRun) pacedPass(
 		video := r.snapshot.Present[videos[episode.SourceUrl]]
 		group.Go(func() error {
 			added, err := ask(episode, video.ID)
-			r.engine.Downloads.changePass(r.slug, func(running *Pass) bool { running.Done++; return true })
+			r.engine.Downloads.changePass(r.show, func(running *Pass) bool { running.Done++; return true })
 			if err != nil {
 				outcome.fail(ctx, fmt.Errorf("%s: %w", episode.SourceUrl, err))
 			}

@@ -17,6 +17,8 @@ import (
 	"github.com/jonboulle/clockwork"
 	"github.com/tailscale/sqlite"
 	"golang.org/x/sync/errgroup"
+
+	p "github.com/listenbox/client/crates/sync-engine/publicapi"
 )
 
 func requireNoError(t *testing.T, err error) {
@@ -522,5 +524,44 @@ func TestAllShowsUseOneHourlyClockAndSkipMissedTicks(t *testing.T) {
 		}
 	case <-guard.Done():
 		t.Fatal("next hourly scan did not wake")
+	}
+}
+
+// TestJournalFindsDownloadsSavedUnderASlug upgrades a journal that keeps
+// podcasts under their slugs: unfinished downloads resume under the podcast's
+// ID, also when it was renamed since, and nobody else's are taken.
+func TestJournalFindsDownloadsSavedUnderASlug(t *testing.T) {
+	t.Parallel()
+	const origin = "https://api.test"
+	source := func(id string) string { return "https://www.youtube.com/playlist?list=PL" + id }
+	show := func(id, slug, playlist string) p.Show {
+		linked := source(playlist)
+		return p.Show{Id: "shw_" + id, Slug: slug, Youtube: p.YouTubeLinkage{Url: &linked}}
+	}
+	db, err := OpenDatabase(t.Context(), t.TempDir())
+	requireNoError(t, err)
+	defer db.Close()
+	operation := func(key, playlist string) string {
+		id, err := db.Operation(t.Context(), origin, key, "https://www.youtube.com/watch?v=saved", source(playlist))
+		requireNoError(t, err)
+		return id
+	}
+	kept, renamed := operation("kept-slug", "kept"), operation("old-slug", "renamed")
+	shared, unknown := operation("gone-slug", "shared"), operation("someone-elses", "unknown")
+	for range 2 {
+		requireNoError(t, db.adoptShows(t.Context(), origin,
+			show("kept", "kept-slug", "kept"), show("renamed", "new-slug", "renamed"),
+			show("one", "one", "shared"), show("two", "two", "shared"),
+		))
+	}
+	for _, resumed := range []struct{ key, playlist, saved string }{
+		{"shw_kept", "kept", kept},
+		{"shw_renamed", "renamed", renamed},
+		{"gone-slug", "shared", shared},
+		{"someone-elses", "unknown", unknown},
+	} {
+		if found := operation(resumed.key, resumed.playlist); found != resumed.saved {
+			t.Errorf("%s lost its saved download: %s, not %s", resumed.key, found, resumed.saved)
+		}
 	}
 }

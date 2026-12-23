@@ -28,7 +28,10 @@ type desktopHarness struct {
 	messages chan func()
 }
 
-const firstPodcastSlug = "podcast-0"
+const (
+	firstPodcast = "shw_0000000000000000"
+	lastPodcast  = "shw_0000000000000003" // the last team's only one
+)
 
 func desktopNoError(t *testing.T, err error) {
 	t.Helper()
@@ -67,6 +70,26 @@ func (h *desktopHarness) logout() {
 	h.t.Helper()
 	h.click("Switch team")
 	h.click("Log out")
+}
+
+// capture saves the screen in both appearances when a UI review asks for it.
+func (h *desktopHarness) capture(name string) {
+	h.t.Helper()
+	directory := os.Getenv("LISTENBOX_UI_REVIEW_DIR")
+	if directory == "" {
+		return
+	}
+	// #nosec G703 -- The test owns the configured temporary profile and artifact paths.
+	desktopNoError(h.t, os.MkdirAll(directory, 0o700))
+	for _, dark := range []bool{true, false} {
+		h.screen.SetDark(dark)
+		h.screen.Frame()
+		// #nosec G703 -- The test owns the configured temporary profile and artifact paths.
+		file, err := os.Create(filepath.Join(directory, fmt.Sprintf("%s-dark-%t.png", name, dark)))
+		desktopNoError(h.t, err)
+		desktopNoError(h.t, png.Encode(file, h.screen.Image()))
+		desktopNoError(h.t, file.Close())
+	}
 }
 
 // stageGuard bounds one observable stage of a desktop workflow.
@@ -167,7 +190,7 @@ func libraryDesktop(t *testing.T) *desktopHarness {
 			},
 		)
 	}
-	h.w.selected = firstPodcastSlug
+	h.w.selected = firstPodcast
 	// Layout cases use the same actor with cancelled I/O, as the incumbent
 	// headless fixtures did. Service behavior is covered by the live cases.
 	h.w.cancel()
@@ -283,7 +306,7 @@ func TestTeamPickerScrollsToTheLastTeamWithoutMovingTheLibrary(t *testing.T) {
 	h.screen.Scroll(list.X+list.W/2, list.Y+list.H/2, 0, 2000)
 	h.screen.Frame()
 	h.click("Library 32 with a long name")
-	if h.w.team != h.w.catalog.Teams[31].Id || h.w.selected != "podcast-3" {
+	if h.w.team != h.w.catalog.Teams[31].Id || h.w.selected != lastPodcast {
 		t.Fatal("last team was not selectable", h.w.team, h.w.selected)
 	}
 	after, ok := h.screen.Find("Import from YouTube")
@@ -357,22 +380,22 @@ func TestOptionArrowsNavigateVisiblePodcastsFromFocusedControls(t *testing.T) {
 	h := libraryDesktop(t)
 	request := h.w.episodeRequest
 	h.screen.Key(ui.Alt, ui.KeyUp)
-	if h.w.selected != firstPodcastSlug || h.w.episodeRequest != request {
+	if h.w.selected != firstPodcast || h.w.episodeRequest != request {
 		t.Fatal("Up at the first podcast reloaded it")
 	}
 	h.screen.Key(ui.Alt|ui.Shift, ui.KeyDown)
-	if h.w.selected != firstPodcastSlug {
+	if h.w.selected != firstPodcast {
 		t.Fatal("another shortcut navigated")
 	}
 	h.click("Import from YouTube")
 	h.click("YouTube URL")
 	h.screen.Key(ui.Alt, ui.KeyDown)
-	if h.w.selected != "podcast-1" || h.w.importOpen {
+	if h.w.selected != "shw_0000000000000001" || h.w.importOpen {
 		t.Fatal("focused input swallowed navigation", h.w.selected, h.w.importOpen)
 	}
 	for index := 2; index < 8; index++ {
 		h.screen.Key(ui.Alt, ui.KeyDown)
-		if h.w.selected != fmt.Sprintf("podcast-%d", index) {
+		if h.w.selected != fmt.Sprintf("shw_%016x", index) {
 			t.Fatal(h.w.selected)
 		}
 	}
@@ -382,10 +405,10 @@ func TestOptionArrowsNavigateVisiblePodcastsFromFocusedControls(t *testing.T) {
 		t.Fatal("Down at the end reloaded it")
 	}
 	h.w.team = h.w.catalog.Teams[1].Id
-	h.w.selectShow("podcast-3")
+	h.w.selectShow(lastPodcast)
 	h.screen.Frame()
 	h.screen.Key(ui.Alt, ui.KeyDown)
-	if h.w.selected != "podcast-3" {
+	if h.w.selected != lastPodcast {
 		t.Fatal("navigation crossed the team filter")
 	}
 	h.click("Manage podcast")
@@ -414,6 +437,139 @@ func TestPublishedEpisodeTitleOpensItsYouTubeVideo(t *testing.T) {
 	h.click("Open " + title + " on YouTube")
 	if urls := h.screen.OpenedURLs(); len(urls) != 1 || urls[0] != video {
 		t.Fatal("episode title did not open its video", urls)
+	}
+}
+
+// importingDesktop is a long first import minutes after it started: nothing is
+// on Listenbox yet, and every stage has work.
+func importingDesktop(t *testing.T) *desktopHarness {
+	t.Helper()
+	h := libraryDesktop(t)
+	show := &h.w.catalog.Shows[0]
+	show.Title, show.SourceKind, show.HasActiveSubscription = "Night Shift Radio", p.ShowSourceKindVideo, true
+	stages := []struct {
+		phase  s.Phase
+		shares s.StageShares
+	}{
+		{s.Queued(), s.StageShares{}},
+		{s.WaitingToPrepare(), s.StageShares{Download: 1}},
+		{s.Downloading(), s.StageShares{Download: 0.42}},
+		{s.Uploading(), s.StageShares{Download: 1, Prepare: 1, Upload: 0.35}},
+		{s.Queued(), s.StageShares{}},
+		{s.Preparing(), s.StageShares{Download: 1, Prepare: 0.64}},
+		{s.Resolving(), s.StageShares{}},
+		{s.Preparing(), s.StageShares{Download: 1, Prepare: 0.08}},
+		{s.Downloading(), s.StageShares{Download: 0.87}},
+	}
+	titles := []string{
+		"The last bus out of town", "What the lighthouse keeper heard", "Forty years on the ferry",
+		"A baker's three in the morning", "The museum after closing", "Who fixes the station clock",
+	}
+	for index := range 57 {
+		position, duration := int64(index), int64(2100+index*137%3600)
+		item := s.Download{
+			ID:              fmt.Sprintf("%s/%d", show.Id, index),
+			SourceID:        show.Id,
+			SourceURL:       fmt.Sprintf("https://www.youtube.com/watch?v=night-%d", index),
+			Title:           fmt.Sprintf("%s | Episode %d", titles[index%len(titles)], 57-index),
+			DurationSeconds: &duration,
+			Position:        &position,
+			Phase:           s.Queued(),
+		}
+		if index < len(stages) {
+			item.Phase, item.Shares = stages[index].phase, stages[index].shares
+		}
+		h.w.items = append(h.w.items, item)
+	}
+	h.w.outlooks = map[string]s.Outlook{show.Id: {
+		Done: 0.047, Left: 200 * time.Minute, AtLeast: true, Receiving: 13_100_000, Sending: 4_200_000,
+	}}
+	h.w.jobs[show.Id] = func() {}
+	return h
+}
+
+func TestLongImportShowsEveryStageBeforeItsFirstEpisodeLands(t *testing.T) {
+	t.Parallel()
+	h := importingDesktop(t)
+	known := h.w.outlooks[firstPodcast]
+	h.w.outlooks[firstPodcast] = s.Outlook{Done: 0.004}
+	h.screen.Frame()
+	if !h.screen.HasText("0 of 57 imported · 0.4% · estimating time left") {
+		t.Fatalf("a sync nothing has timed yet promises a time: %q", h.screen.Texts())
+	}
+	h.w.outlooks[firstPodcast] = known
+	h.screen.Frame()
+	h.capture("importing-start")
+	texts := h.screen.Texts()
+	order := -1
+	for _, text := range []string{
+		"Syncing · 4.7%",
+		"0 of 57 imported · 4.7% · at least 3.5 hours left",
+		"3 downloading at 13 MB/s · 2 preparing · 1 uploading at 4.2 MB/s · 1 waiting",
+		"In progress · 7",
+		"Waiting to prepare",
+		"Downloading · 42%",
+		"Uploading · 35%",
+		"Preparing · 64%",
+		"Queued · 50",
+	} {
+		index := slices.Index(texts, text)
+		if index <= order {
+			t.Fatalf("%q is missing or out of order: %q", text, texts)
+		}
+		order = index
+	}
+}
+
+func TestLongImportKeepsLandedAndPausedWorkInView(t *testing.T) {
+	t.Parallel()
+	h := importingDesktop(t)
+	// The first episode lands: it stays in view until the library lists it.
+	h.w.items[3].Phase = s.Complete()
+	h.w.items[3].Attempt = 1
+	h.w.items[3].Shares = s.StageShares{Download: 1, Prepare: 1, Upload: 1}
+	h.w.outlooks[firstPodcast] = s.Outlook{Done: 0.12, Left: 170 * time.Minute, Receiving: 12_800_000}
+	h.screen.Frame()
+	h.capture("importing-first-landed")
+	if !h.screen.HasText("1 of 57 imported · 12% · about 3 hours left") {
+		t.Fatalf("landed episode is not counted: %q", h.screen.Texts())
+	}
+	landed := slices.ContainsFunc(groupEpisodes(h.w.rows()), func(line episodeLine) bool {
+		return line.group == "Imported" && line.count == 1
+	})
+	if !landed {
+		t.Fatalf("landed episode left the list: %q", h.screen.Texts())
+	}
+
+	delete(h.w.jobs, firstPodcast)
+	h.w.paused[firstPodcast] = true
+	for index := range h.w.items {
+		if h.w.items[index].Phase.Active() {
+			h.w.items[index].Phase = s.Queued()
+			if h.w.items[index].Shares.Prepare < 1 {
+				h.w.items[index].Shares.Prepare = 0
+			}
+		}
+	}
+	h.screen.Frame()
+	h.capture("importing-paused")
+	if !h.screen.HasText("1 of 57 imported · 12%") || !h.screen.HasText("In progress · 5") ||
+		h.screen.HasText("Downloading · 42%") {
+		t.Fatalf("paused import lost its progress or still moves: %q", h.screen.Texts())
+	}
+}
+
+func TestRenamedPodcastKeepsItsRunningSync(t *testing.T) {
+	t.Parallel()
+	h := importingDesktop(t)
+	renamed := h.w.catalog
+	renamed.Shows = slices.Clone(renamed.Shows)
+	renamed.Shows[0].Slug = "night-shift-radio"
+	h.w.applyCatalog(renamed)
+	h.screen.Frame()
+	if !h.screen.HasText("0 of 57 imported · 4.7% · at least 3.5 hours left") || !h.screen.HasText("Pause") ||
+		h.screen.HasText("Sync now") {
+		t.Fatalf("a rename lost the running sync: %q", h.screen.Texts()[:60])
 	}
 }
 
@@ -466,7 +622,7 @@ func TestUnpaidPodcastAsksForAPlanThenImports(t *testing.T) {
 	paid.Shows[0].HasActiveSubscription = true
 	h.w.applyCatalog(paid)
 	h.screen.Frame()
-	if _, syncing := h.w.jobs[paid.Shows[0].Slug]; !syncing || slices.Contains(h.screen.Texts(), "Choose a plan") {
+	if _, syncing := h.w.jobs[paid.Shows[0].Id]; !syncing || slices.Contains(h.screen.Texts(), "Choose a plan") {
 		t.Fatalf("the paid podcast did not start importing: jobs=%v texts=%q", h.w.jobs, h.screen.Texts())
 	}
 }

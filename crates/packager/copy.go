@@ -19,8 +19,13 @@ import (
 // and the packager checks that they did before it keeps the copy.
 
 const (
-	// Segments shorter than 6.5 seconds keep EXT-X-TARGETDURATION at six.
-	copiedSegmentLimit = 6.5
+	// Segments shorter than 8.5 seconds keep EXT-X-TARGETDURATION at eight or
+	// less. Apple recommends six, and Apple Podcasts takes four to ten. YouTube
+	// leaves an occasional keyframe up to seven seconds after the last, and its
+	// final one up to eight before the end: at six, one such gap in an hour
+	// costs a whole encode of the top rung, most of the CPU time and twice the
+	// upload, for a worse picture.
+	copiedSegmentLimit = 8.5
 	// Apple's HLS authoring rules cap H.264 at High Profile, Level 4.2.
 	copiedMaximumLevel = 42
 	// The shortest segment length a copy may be cut at, in tenths of a second.
@@ -47,7 +52,7 @@ type videoCopy struct {
 
 // planVideoCopy reads the source picture's packets, without decoding them, and
 // picks the longest segment length whose cuts at its own keyframes keep every
-// segment under 6.5 seconds. A picture Apple would not take as it is, or one
+// segment under copiedSegmentLimit. A picture Apple would not take as it is, or one
 // no length cuts short enough, is encoded.
 func planVideoCopy(path string) (videoCopy, error) {
 	input, err := openMedia(path)
@@ -169,7 +174,7 @@ func longestCopiedSegment(keyframes []int64, end, segment int64) int64 {
 }
 
 // verifyCopiedSegments proves every normal rung cut the same segments as the
-// copied one, each shorter than 6.5 seconds.
+// copied one, each shorter than copiedSegmentLimit.
 func verifyCopiedSegments(playlists []string, fps float64) error {
 	var reference []float64
 	for _, playlist := range playlists {

@@ -57,6 +57,8 @@ type (
 	MediaStream struct {
 		URL, UserAgent, Identity string
 		handle                   int
+		// bytes is the length YouTube declares, 0 when it does not.
+		bytes int64
 	}
 	Media struct {
 		Title, Description, ArtworkURL string
@@ -512,8 +514,11 @@ func (yt *YouTube) stream(
 	if device, ok := yt.deviceAgents[client]; ok {
 		agent = device
 	}
-	length := "None"
+	length, bytes := "None", int64(0)
 	if format.ContentLength != nil {
+		if *format.ContentLength > 0 {
+			bytes = int64(*format.ContentLength)
+		}
 		value := strconv.FormatFloat(*format.ContentLength, 'f', -1, 64)
 		if !strings.Contains(value, ".") {
 			value += ".0"
@@ -529,6 +534,7 @@ func (yt *YouTube) stream(
 		UserAgent: agent,
 		Identity:  identity,
 		handle:    format.Handle,
+		bytes:     bytes,
 	}, nil
 }
 

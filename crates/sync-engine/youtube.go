@@ -359,7 +359,7 @@ func (e *Engine) importVideo(
 		fmt.Fprintf(
 			os.Stderr,
 			"FFmpeg preparation reused show_slug=%s video_id=%s operation_id=%s\n",
-			show,
+			api.slugs.of(show),
 			video.ID,
 			operation,
 		)
@@ -383,12 +383,16 @@ func (t *videoImport) upload(ctx context.Context, manifest *p.CreateEpisodePacka
 	if err != nil {
 		return err
 	}
-	t.engine.Downloads.update(t.id, func(item *Download) { item.UploadTotal = total; item.Uploaded = 0 })
+	t.engine.Downloads.update(t.id, func(item *Download) {
+		item.UploadTotal, item.Uploaded = total, 0
+		// A package an earlier sync prepared skipped both stages before this one.
+		item.Shares.Download, item.Shares.Prepare = 1, 1
+	})
 	release, err := t.engine.Downloads.acquireStage(ctx, t.id, UploadStage())
 	if err != nil {
 		return err
 	}
-	episode, err := t.engine.uploadPackage(ctx, t.api, t.journal, t.directory, *manifest, segments, t.id)
+	episode, err := t.engine.uploadPackage(ctx, t.api, t.journal, t.directory, *manifest, segments, t.show, t.id)
 	release(err)
 	if err != nil {
 		return err
@@ -531,6 +535,21 @@ func packageSegments(root string) ([]p.EpisodePackageSegment, error) {
 	return segments, err
 }
 
+// admitPackage reserves the upload of a prepared episode of the podcast with
+// this ID.
+func (api *API) admitPackage(
+	ctx context.Context,
+	show string,
+	manifest p.CreateEpisodePackage,
+) (p.EpisodePackage, error) {
+	var session p.EpisodePackage
+	err := api.forShow(ctx, show, func(slug string) error {
+		manifest.ShowSlug = slug
+		return api.JSON(ctx, "POST", "/s/episode-packages", manifest, &session)
+	})
+	return session, err
+}
+
 func (e *Engine) uploadPackage(
 	ctx context.Context,
 	api *API,
@@ -538,10 +557,10 @@ func (e *Engine) uploadPackage(
 	directory string,
 	manifest p.CreateEpisodePackage,
 	segments []p.EpisodePackageSegment,
-	id string,
+	show, id string,
 ) (string, error) {
-	var session p.EpisodePackage
-	if err := api.JSON(ctx, "POST", "/s/episode-packages", manifest, &session); err != nil {
+	session, err := api.admitPackage(ctx, show, manifest)
+	if err != nil {
 		return "", err
 	}
 	if session.Status == completedStatus {
@@ -567,7 +586,10 @@ func (e *Engine) uploadPackage(
 	if err != nil {
 		return "", err
 	}
-	e.Downloads.update(id, func(item *Download) { item.Uploaded = saved + savedSegments })
+	e.Downloads.update(id, func(item *Download) {
+		item.Uploaded = saved + savedSegments
+		item.Shares.Upload = item.sent()
+	})
 	var group errgroup.Group
 	group.SetLimit(maximumPartWorkers)
 	for ordinal, object := range manifest.Objects {
@@ -810,6 +832,7 @@ func (t *videoImport) download(ctx context.Context) (*Media, string, error) {
 			return nil, "", err
 		}
 	}
+	t.engine.Downloads.update(t.id, func(item *Download) { item.Shares.Prepare, item.Shares.Upload = 0, 0 })
 	release, err := t.engine.Downloads.acquireStage(ctx, t.id, DownloadStage())
 	if err != nil {
 		return nil, "", err
@@ -835,6 +858,23 @@ func (t *videoImport) download(ctx context.Context) (*Media, string, error) {
 	return media, "", nil
 }
 
+// undeclaredPictureShare is a video's picture's part of its download when
+// YouTube does not declare its streams' lengths.
+const undeclaredPictureShare = 0.95
+
+// pictureShare is the part of the download that is media's picture; its
+// audio, when it comes apart, is the rest.
+func (media *Media) pictureShare() float64 {
+	switch {
+	case media.Audio == nil:
+		return 1
+	case media.Video.bytes > 0 && media.Audio.bytes > 0:
+		return float64(media.Video.bytes) / float64(media.Video.bytes+media.Audio.bytes)
+	default:
+		return undeclaredPictureShare
+	}
+}
+
 func (t *videoImport) downloadMedia(ctx context.Context, media *Media) error {
 	var err error
 	for {
@@ -843,6 +883,7 @@ func (t *videoImport) downloadMedia(ctx context.Context, media *Media) error {
 			if media.Audio != nil {
 				stream = media.Audio
 			}
+			t.engine.Downloads.beginStream(t.id, streamSpan{width: 1})
 			err = t.api.download(
 				ctx,
 				*stream,
@@ -853,6 +894,8 @@ func (t *videoImport) downloadMedia(ctx context.Context, media *Media) error {
 				t.operation,
 			)
 		} else {
+			picture := media.pictureShare()
+			t.engine.Downloads.beginStream(t.id, streamSpan{width: picture})
 			err = t.api.download(
 				ctx,
 				media.Video,
@@ -864,6 +907,7 @@ func (t *videoImport) downloadMedia(ctx context.Context, media *Media) error {
 			)
 			if err == nil && media.Audio != nil {
 				stream = media.Audio
+				t.engine.Downloads.beginStream(t.id, streamSpan{from: picture, width: 1 - picture})
 				err = t.api.download(
 					ctx,
 					*media.Audio,
@@ -887,6 +931,9 @@ func (t *videoImport) downloadMedia(ctx context.Context, media *Media) error {
 			break
 		}
 	}
+	if err == nil {
+		t.engine.Downloads.advance(t.id, DownloadStage(), 1)
+	}
 	return err
 }
 
@@ -909,6 +956,7 @@ func (t *videoImport) packageMedia(ctx context.Context, media *Media, chapters [
 			t.language,
 			chapters,
 			preparationDiagnostics(),
+			func(share float64) { t.engine.Downloads.advance(t.id, PrepareStage(), share) },
 		)
 	}
 	prepared := filepath.Join(t.directory, packager.AudioName)
@@ -935,7 +983,7 @@ func (t *videoImport) prepareMedia(ctx context.Context, media *Media, chapters [
 		fmt.Fprintf(
 			os.Stderr,
 			"FFmpeg preparation started show_slug=%s video_id=%s operation_id=%s kind=%s title=%q\n",
-			t.show,
+			t.api.slugs.of(t.show),
 			t.video.ID,
 			t.operation,
 			map[bool]string{true: "audio", false: "video"}[t.audio],
@@ -952,7 +1000,7 @@ func (t *videoImport) prepareMedia(ctx context.Context, media *Media, chapters [
 			os.Stderr,
 			"FFmpeg preparation finished show_slug=%s video_id=%s operation_id=%s elapsed_ms="+
 				"%d result=%s media_duration_seconds=%d error=%v\n",
-			t.show,
+			t.api.slugs.of(t.show),
 			t.video.ID,
 			t.operation,
 			time.Since(started).Milliseconds(),
@@ -965,6 +1013,7 @@ func (t *videoImport) prepareMedia(ctx context.Context, media *Media, chapters [
 	if err != nil {
 		return 0, err
 	}
+	t.engine.Downloads.advance(t.id, PrepareStage(), 1)
 
 	return duration, nil
 }
@@ -979,7 +1028,7 @@ func (t *videoImport) checkpoint(
 		return nil, err
 	}
 	prepared := p.CreateEpisodePackage{
-		ShowSlug:        t.show,
+		ShowSlug:        t.api.slugs.of(t.show),
 		SourceUrl:       t.video.URL(),
 		YoutubeUrl:      t.collection,
 		OperationId:     t.operation,
@@ -1385,7 +1434,7 @@ func validateImportStorage(kind p.ShowSourceKind, snapshot PlaylistSnapshot, cap
 func (e *Engine) syncImportedShow(
 	ctx context.Context,
 	api *API,
-	slug string,
+	show string,
 	page *youtubei.Playlist,
 	snapshot PlaylistSnapshot,
 	youtube *YouTube,
@@ -1401,7 +1450,7 @@ func (e *Engine) syncImportedShow(
 	return e.sync(
 		ctx,
 		api,
-		slug,
+		show,
 		&snapshot,
 		youtube,
 		admission.canonical,
@@ -1459,8 +1508,9 @@ func (e *Engine) importAdmitted(
 		emit(ImportEvent{Show: &show, PlanRequired: true})
 		return show, report, nil
 	}
+	api.slugs.learn(show)
 	emit(ImportEvent{Show: &show})
-	report, err = e.syncImportedShow(ctx, api, show.Slug, page, snapshot, youtube, admission)
+	report, err = e.syncImportedShow(ctx, api, show.Id, page, snapshot, youtube, admission)
 	if err != nil {
 		//nolint:staticcheck // Preserve existing end-user guidance.
 		return show, report, fmt.Errorf(

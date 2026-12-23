@@ -60,6 +60,7 @@ func (api *API) downloadLiveSegments(
 	manager.update(id, func(item *Download) {
 		item.Phase = Downloading()
 		item.Total, item.Received, item.Ranges = 0, 0, nil
+		item.segments, item.segmentsDone = head+1, 0
 	})
 	joined, err := segmentsJoined(ctx, journal, operation, name, path, head)
 	if err != nil || joined {

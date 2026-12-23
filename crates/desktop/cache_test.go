@@ -113,7 +113,7 @@ func TestRestartRendersCachedPodcastsWhileListenboxIsChecked(t *testing.T) {
 	second := desktopTest(t, listenbox.config, true)
 	second.wait(func() bool { return len(second.w.episodes) == 1 })
 	second.screen.Key(ui.Alt, ui.KeyDown)
-	second.wait(func() bool { return second.w.selected == "podcast-b" && len(second.w.episodes) == 1 })
+	second.wait(func() bool { return second.w.selected == "shw_podcast-b" && len(second.w.episodes) == 1 })
 	synced := second.w.lastSynced(*second.w.show())
 	if !second.screen.HasText("podcast-b episode") || synced == nil ||
 		!second.screen.HasText(checkedLabel(*synced)) || second.screen.HasText("Not yet") ||
@@ -133,7 +133,7 @@ func TestLaunchSyncsOnlyPodcastsDueForASync(t *testing.T) {
 	h := desktopTest(t, listenbox.config, true)
 	h.wait(func() bool { return len(h.w.jobs) >= 2 })
 	h.screen.Frame()
-	if len(h.w.jobs) != 2 || h.w.jobs["podcast-stale"] == nil || h.w.jobs["podcast-new"] == nil {
+	if len(h.w.jobs) != 2 || h.w.jobs["shw_podcast-stale"] == nil || h.w.jobs["shw_podcast-new"] == nil {
 		t.Fatalf("launch synced the wrong podcasts: %v", h.w.jobs)
 	}
 }
