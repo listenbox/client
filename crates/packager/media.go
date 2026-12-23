@@ -524,7 +524,7 @@ func newVideoEncoder(
 		return nil, err
 	}
 	defer options.Free()
-	if err := encoder.Open(codec, options); err != nil {
+	if err := engine.open(encoder, codec, options); err != nil {
 		if engine != nil {
 			return nil, fmt.Errorf("%w: %s: %w", errNoEngine, name, err)
 		}
@@ -567,7 +567,7 @@ func (v *videoEncoder) close() {
 		v.scaler.Free()
 	}
 	if v.encoder != nil {
-		v.encoder.Free()
+		v.engine.free(v.encoder)
 	}
 	if v.output != nil {
 		v.output.close()

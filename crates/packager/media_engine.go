@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 
 	a "github.com/asticode/go-astiav"
 )
@@ -72,6 +73,30 @@ func findMediaEngine() *mediaEngine {
 		}
 	}
 	return nil
+}
+
+// engineLifecycle lets one encoder open or close at a time. Windows starts its
+// media system for each one that opens and stops it for each that closes or
+// fails to open; episodes doing both at once have waited for each other forever.
+var engineLifecycle sync.Mutex
+
+// open opens encoder, the engine's or, when e is nil, the CPU's.
+func (e *mediaEngine) open(encoder *a.CodecContext, codec *a.Codec, options *a.Dictionary) error {
+	if e == nil {
+		return encoder.Open(codec, options)
+	}
+	engineLifecycle.Lock()
+	defer engineLifecycle.Unlock()
+	return encoder.Open(codec, options)
+}
+
+// free closes and frees encoder.
+func (e *mediaEngine) free(encoder *a.CodecContext) {
+	if e != nil {
+		engineLifecycle.Lock()
+		defer engineLifecycle.Unlock()
+	}
+	encoder.Free()
 }
 
 // takes says whether the engine packages such a source: the 8-bit video-range

@@ -5,6 +5,8 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
+	"sync"
 	"testing"
 
 	a "github.com/asticode/go-astiav"
@@ -66,6 +68,47 @@ func TestSystemVideoEncoderMakesAPlayablePackage(t *testing.T) {
 			assertSeparateRendition(t, filepath.Join(directory, "hls", "video"), a.MediaTypeVideo)
 		})
 	}
+}
+
+// Episodes package side by side, and their encoders open and close at any
+// moment. On Windows one that opened while another closed hung them all.
+func TestEncodersOpenAndCloseSideBySide(t *testing.T) {
+	t.Parallel()
+	engine := findMediaEngine()
+	if engine == nil {
+		t.Skip("this system has no GPU encoder")
+	}
+	var episodes sync.WaitGroup
+	for range 8 {
+		root := t.TempDir()
+		episodes.Go(func() {
+			runtime.LockOSThread()
+			defer runtime.UnlockOSThread()
+			input, err := openMedia(mediaFixture("avc-aac.mp4"))
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			defer closeMedia(input)
+			source, err := mediaStream(input, a.MediaTypeVideo)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			for range 10 {
+				encoder, err := newVideoEncoder(
+					source, filepath.Join(root, "index.m3u8"), 640, 360, a.NewRational(30, 1), videoBitrate180p,
+					false, 2, videoCut{segment: 6}, engine,
+				)
+				if err == nil {
+					encoder.close()
+				} else if !errors.Is(err, errNoEngine) {
+					t.Error(err)
+				}
+			}
+		})
+	}
+	episodes.Wait()
 }
 
 // A graphics driver might return pictures out of order, or other pictures than
