@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"math"
 	"os"
 	"path/filepath"
@@ -39,6 +40,7 @@ const (
 	millisecondsPerSecond = 1000
 	seekPreviewBitrate    = 12000
 	videoQuality          = "18" // x264 constant quality
+	softwareVideoEncoder  = "libx264"
 	height180p            = 180
 	height360p            = 360
 	height720p            = 720
@@ -444,7 +446,12 @@ type videoCut struct {
 }
 
 type videoEncoder struct {
-	encoder          *a.CodecContext
+	encoder *a.CodecContext
+	engine  *mediaEngine // nil on the CPU
+	// expected are the keyframes, by number, the encoder has yet to return;
+	// returned counts the pictures it has.
+	expected         []int64
+	returned         int64
 	scaler           *a.SoftwareScaleContext
 	output           *mediaOutput
 	stream           *a.Stream
@@ -475,7 +482,6 @@ func videoEncoderOptions(iframe bool) map[string]string {
 
 func newVideoEncoder(
 	source *a.Stream,
-	decoder *a.CodecContext,
 	destination string,
 	width, height int,
 	rate a.Rational,
@@ -483,10 +489,15 @@ func newVideoEncoder(
 	iframe bool,
 	duration float64,
 	cut videoCut,
+	engine *mediaEngine,
 ) (*videoEncoder, error) {
-	codec := a.FindEncoderByName("libx264")
+	name, settings := softwareVideoEncoder, videoEncoderOptions(iframe)
+	if engine != nil {
+		name, settings = engine.encoder, engine.options
+	}
+	codec := a.FindEncoderByName(name)
 	if codec == nil {
-		return nil, errors.New("bundled x264 encoder unavailable")
+		return nil, fmt.Errorf("bundled %s encoder unavailable", name)
 	}
 	encoder := a.AllocCodecContext(codec)
 	if encoder == nil {
@@ -494,6 +505,7 @@ func newVideoEncoder(
 	}
 	state := &videoEncoder{
 		encoder:   encoder,
+		engine:    engine,
 		rate:      rate,
 		inputTime: source.TimeBase(),
 		limit:     int64(math.Max(1, math.Ceil(duration*rate.Float64()))),
@@ -506,16 +518,16 @@ func newVideoEncoder(
 		}
 	}()
 	state.configure(width, height, rate, bitrate, iframe, cut.keyframes != nil)
-	options, err := mediaOptions(videoEncoderOptions(iframe))
+	options, err := mediaOptions(settings)
 	if err != nil {
 		return nil, err
 	}
 	defer options.Free()
 	if err := encoder.Open(codec, options); err != nil {
-		return nil, err
-	}
-	if err := state.scaleFrom(decoder, width, height); err != nil {
-		return nil, err
+		if engine != nil {
+			return nil, fmt.Errorf("%w: %s: %w", errNoEngine, name, err)
+		}
+		return nil, fmt.Errorf("open the %s encoder: %w", name, err)
 	}
 	if err := state.openOutput(codec, destination, rate, cut.segment); err != nil {
 		return nil, err
@@ -559,6 +571,25 @@ func (v *videoEncoder) close() {
 	}
 }
 
+// check holds the encoder to one packet for each picture, in order, and to a
+// keyframe wherever a segment starts. x264 keeps to that; a graphics driver
+// may not.
+func (v *videoEncoder) check(packet *a.Packet) error {
+	number := v.returned
+	v.returned++
+	if packet.Pts() != number {
+		return fmt.Errorf("%w: picture %d came back as %d", errEngineMissedCut, number, packet.Pts())
+	}
+	if len(v.expected) == 0 || v.expected[0] != number {
+		return nil
+	}
+	v.expected = v.expected[1:]
+	if !packet.Flags().Has(a.PacketFlagKey) {
+		return fmt.Errorf("%w: picture %d is no keyframe", errEngineMissedCut, number)
+	}
+	return nil
+}
+
 func (v *videoEncoder) drain() error {
 	packet := a.AllocPacket()
 	defer packet.Free()
@@ -568,6 +599,9 @@ func (v *videoEncoder) drain() error {
 			return nil
 		}
 		if err != nil {
+			return err
+		}
+		if err := v.check(packet); err != nil {
 			return err
 		}
 		packet.SetDuration(1)
@@ -594,6 +628,7 @@ func (v *videoEncoder) sendPrevious() error {
 	kind := a.PictureTypeNone
 	if v.keyframe() {
 		kind = a.PictureTypeI
+		v.expected = append(v.expected, v.next)
 	}
 	frame.SetPictureType(kind)
 	if err := v.encoder.SendFrame(frame); err != nil {
@@ -647,15 +682,8 @@ func (v *videoEncoder) accept(ctx context.Context, frame *a.Frame) error {
 			return err
 		}
 	}
-	scaled := a.AllocFrame()
-	if scaled == nil {
-		return errors.New("allocate scaled video frame")
-	}
-	scaled.SetWidth(v.encoder.Width())
-	scaled.SetHeight(v.encoder.Height())
-	scaled.SetPixelFormat(a.PixelFormatYuv420P)
-	if err := v.scaler.ScaleFrame(frame, scaled); err != nil {
-		scaled.Free()
+	scaled, err := v.scale(frame)
+	if err != nil {
 		return err
 	}
 	if v.previous != nil {
@@ -668,7 +696,8 @@ func (v *videoEncoder) accept(ctx context.Context, frame *a.Frame) error {
 // PrepareVideo packages a directory's downloaded picture and audio as HLS and
 // audio.m4a, and returns the episode's length in seconds. progress, when not
 // nil, gets the share of the picture encoded so far, from 0 to 1; encoding is
-// nearly all of the time it takes.
+// nearly all of the time it takes. The GPU packages the picture where it can,
+// else the CPU; gpuFailed, when not nil, gets why a GPU that tried didn't.
 func PrepareVideo(
 	ctx context.Context,
 	directory string,
@@ -678,6 +707,7 @@ func PrepareVideo(
 	chapters []Chapter,
 	diagnostics io.Writer,
 	progress func(float64),
+	gpuFailed func(error),
 ) (int64, error) {
 	if maxHeight < 2 || maxHeight > 2160 {
 		return 0, fmt.Errorf("invalid video delivery ceiling %d", maxHeight)
@@ -699,16 +729,38 @@ func PrepareVideo(
 	if err != nil {
 		return 0, err
 	}
-	duration, err := prepareVideo(ctx, directory, maxHeight, language, copied, progress)
+	duration, err := preparePicture(ctx, directory, maxHeight, language, copied, progress, gpuFailed)
 	if errors.Is(err, errUnalignedCopy) {
 		// The encoded rungs did not line up with the copied picture: encode
 		// every rung, from an empty package.
 		if err := os.RemoveAll(filepath.Join(directory, "hls")); err != nil {
 			return 0, err
 		}
-		duration, err = prepareVideo(ctx, directory, maxHeight, language, videoCopy{}, progress)
+		duration, err = preparePicture(ctx, directory, maxHeight, language, videoCopy{}, progress, gpuFailed)
 	}
 	return duration, err
+}
+
+// preparePicture packages the picture on the GPU when there is one and a rung
+// to encode, else on the CPU.
+func preparePicture(
+	ctx context.Context,
+	directory string,
+	maxHeight int,
+	language string,
+	copied videoCopy,
+	progress func(float64),
+	gpuFailed func(error),
+) (int64, error) {
+	if engine := findMediaEngine(); engine != nil && copied.smaller == 0 {
+		duration, done, err := prepareVideoOnGPU(
+			ctx, directory, maxHeight, language, copied, engine, progress, gpuFailed,
+		)
+		if done || err != nil {
+			return duration, err
+		}
+	}
+	return prepareVideo(ctx, directory, maxHeight, language, copied, nil, progress)
 }
 
 func prepareVideo(
@@ -717,6 +769,7 @@ func prepareVideo(
 	maxHeight int,
 	language string,
 	copied videoCopy,
+	engine *mediaEngine,
 	progress func(float64),
 ) (int64, error) {
 	input, err := openMedia(filepath.Join(directory, SourceVideoName))
@@ -728,11 +781,14 @@ func prepareVideo(
 	if err != nil {
 		return 0, err
 	}
-	decoder, err := newVideoDecoder(source, copied.smaller > 0)
+	if engine != nil && !engine.takes(source.CodecParameters()) {
+		return 0, errEngineSource
+	}
+	decoder, err := newVideoDecoder(source, engine, copied.smaller > 0)
 	if err != nil {
 		return 0, err
 	}
-	defer decoder.Free()
+	defer closeVideoDecoder(decoder)
 	preparation, err := newVideoPreparation(
 		source,
 		decoder,
@@ -745,7 +801,8 @@ func prepareVideo(
 		return 0, err
 	}
 	defer preparation.close()
-	preparation.copied, preparation.progress = copied, progress
+	preparation.copied, preparation.progress, preparation.engine = copied, progress, engine
+	preparation.bitrate = input.BitRate()
 	if copied.smaller > 0 {
 		preparation.heights = []int{copied.smaller, copied.height}
 	}
@@ -754,6 +811,9 @@ func prepareVideo(
 	}
 	if err := preparation.encode(ctx, input); err != nil {
 		return 0, err
+	}
+	if engine != nil {
+		slog.Info("episode encoded on the GPU", "encoder", engine.encoder, "decoded_there", preparation.decodedOnGPU)
 	}
 	return preparation.finish()
 }
@@ -890,8 +950,17 @@ func (v *videoEncoder) configure(
 	if iframe {
 		encoder.SetBitRate(bitrate)
 	}
-	encoder.SetRateControlMaxRate(bitrate * peakRateNumerator / peakRateDenominator)
-	encoder.SetRateControlBufferSize(int(bitrate * bufferSeconds))
+	peak := bitrate * peakRateNumerator / peakRateDenominator
+	if v.engine != nil {
+		// x264 at its constant quality averages close to its peak. Told a peak
+		// as well, Apple's encoder makes a rung a third smaller than asked.
+		encoder.SetProfile(a.ProfileH264High)
+		encoder.SetPixelFormat(a.PixelFormatNv12)
+		encoder.SetBitRate(peak)
+	} else {
+		encoder.SetRateControlMaxRate(peak)
+		encoder.SetRateControlBufferSize(int(bitrate * bufferSeconds))
+	}
 	// B-frames would delay every segment's first picture.
 	encoder.SetMaxBFrames(0)
 	encoder.SetThreadCount(videoThreadCount)
@@ -909,21 +978,44 @@ func (v *videoEncoder) configure(
 	v.gop = int64(gop)
 }
 
-func (v *videoEncoder) scaleFrom(decoder *a.CodecContext, width, height int) error {
-	var err error
-	v.scaler, err = a.CreateSoftwareScaleContext(
-		decoder.Width(),
-		decoder.Height(),
-		decoder.PixelFormat(),
-		width,
-		height,
-		a.PixelFormatYuv420P,
-		a.NewSoftwareScaleContextFlags(a.SoftwareScaleContextFlagBilinear),
-	)
-	if err != nil {
-		return err
+// scale is the source's picture at the rung's size.
+func (v *videoEncoder) scale(frame *a.Frame) (*a.Frame, error) {
+	if v.scaler == nil {
+		// Whether the GPU or the CPU decodes shows only in the first picture.
+		scaler, err := a.CreateSoftwareScaleContext(
+			frame.Width(),
+			frame.Height(),
+			frame.PixelFormat(),
+			v.encoder.Width(),
+			v.encoder.Height(),
+			v.encoder.PixelFormat(),
+			a.NewSoftwareScaleContextFlags(v.scaling()),
+		)
+		if err != nil {
+			return nil, err
+		}
+		v.scaler = scaler
 	}
-	return nil
+	scaled := a.AllocFrame()
+	if scaled == nil {
+		return nil, errors.New("allocate scaled video frame")
+	}
+	scaled.SetWidth(v.encoder.Width())
+	scaled.SetHeight(v.encoder.Height())
+	scaled.SetPixelFormat(v.encoder.PixelFormat())
+	if err := v.scaler.ScaleFrame(frame, scaled); err != nil {
+		scaled.Free()
+		return nil, err
+	}
+	return scaled, nil
+}
+
+// scaling spends a little of the CPU time the GPU saves on a sharper picture.
+func (v *videoEncoder) scaling() a.SoftwareScaleContextFlag {
+	if v.engine != nil {
+		return a.SoftwareScaleContextFlagBicubic
+	}
+	return a.SoftwareScaleContextFlagBilinear
 }
 
 func remuxAudio(
@@ -1132,7 +1224,7 @@ func extendedBoxSize(file io.Reader) (int64, error) {
 
 // newVideoDecoder decodes the source picture: every frame of it or, for a seek
 // preview alone, only the frames others are made from.
-func newVideoDecoder(source *a.Stream, previewOnly bool) (*a.CodecContext, error) {
+func newVideoDecoder(source *a.Stream, engine *mediaEngine, previewOnly bool) (*a.CodecContext, error) {
 	codec := a.FindDecoder(source.CodecParameters().CodecID())
 	if codec == nil {
 		return nil, errors.New("bundled video decoder unavailable")
@@ -1146,21 +1238,29 @@ func newVideoDecoder(source *a.Stream, previewOnly bool) (*a.CodecContext, error
 		return nil, err
 	}
 	decoder.SetThreadCount(videoThreadCount)
+	if engine != nil {
+		engine.decode(decoder)
+	}
 	skipped := "default"
 	if previewOnly {
 		skipped = "noref"
 	}
 	options, err := mediaOptions(map[string]string{"skip_frame": skipped})
 	if err != nil {
-		decoder.Free()
+		closeVideoDecoder(decoder)
 		return nil, err
 	}
 	defer options.Free()
 	if err := decoder.Open(codec, options); err != nil {
-		decoder.Free()
+		closeVideoDecoder(decoder)
 		return nil, err
 	}
 	return decoder, nil
+}
+
+func closeVideoDecoder(decoder *a.CodecContext) {
+	decoder.SetPixelFormatCallback(nil)
+	decoder.Free()
 }
 
 type videoPreparation struct {
@@ -1172,10 +1272,13 @@ type videoPreparation struct {
 	fps, duration                                 float64
 	heights                                       []int
 	copied                                        videoCopy
-	copying                                       bool
+	engine                                        *mediaEngine
+	bitrate                                       int64 // the source's, 0 if unknown
+	copying, decodedOnGPU                         bool
 	audioPlaylist, seekRoot, seekPlaylist         string
 	playlists, variants                           []string
 	encoders                                      []*videoEncoder
+	fetched                                       *a.Frame
 	progress                                      func(float64)
 	reported                                      float64
 }
@@ -1307,10 +1410,11 @@ func (p *videoPreparation) encodeRung(playlist string, index, width, height int,
 		// cost more than it.
 		share := p.copied.bitrate * int64(width*height) / int64(p.width*p.height)
 		bitrate = min(bitrate, max(share, videoBitrate180p))
+	} else if p.engine != nil {
+		bitrate = engineBitrate(bitrate, p.bitrate, float64(width*height)/float64(p.width*p.height))
 	}
 	v, err := newVideoEncoder(
 		p.source,
-		p.decoder,
 		playlist,
 		width,
 		height,
@@ -1319,6 +1423,7 @@ func (p *videoPreparation) encodeRung(playlist string, index, width, height int,
 		false,
 		p.duration,
 		cut,
+		p.engine,
 	)
 	if err != nil {
 		return err
@@ -1341,7 +1446,6 @@ func (p *videoPreparation) createSeek() error {
 	)
 	seek, err := newVideoEncoder(
 		p.source,
-		p.decoder,
 		p.seekPlaylist,
 		seekWidth,
 		seekHeight,
@@ -1350,6 +1454,7 @@ func (p *videoPreparation) createSeek() error {
 		true,
 		p.duration,
 		videoCut{segment: segmentSeconds},
+		nil, // a picture a second is nothing to the CPU
 	)
 	if err != nil {
 		return err
@@ -1363,6 +1468,8 @@ func (p *videoPreparation) encode(ctx context.Context, input *a.FormatContext) e
 	defer packet.Free()
 	frame := a.AllocFrame()
 	defer frame.Free()
+	p.fetched = a.AllocFrame()
+	defer p.fetched.Free()
 
 	for {
 		if err := ctx.Err(); err != nil {
@@ -1407,15 +1514,28 @@ func (p *videoPreparation) acceptFrames(ctx context.Context, frame *a.Frame) err
 		if err != nil {
 			return err
 		}
-		for _, v := range p.encoders {
-			if err := v.accept(ctx, frame); err != nil {
-				frame.Unref()
-				return err
-			}
-		}
+		err = p.acceptFrame(ctx, frame)
 		frame.Unref()
+		if err != nil {
+			return err
+		}
 		p.report()
 	}
+}
+
+func (p *videoPreparation) acceptFrame(ctx context.Context, decoded *a.Frame) error {
+	defer p.fetched.Unref()
+	frame, err := p.engine.fetch(decoded, p.fetched)
+	if err != nil {
+		return err
+	}
+	p.decodedOnGPU = frame != decoded
+	for _, v := range p.encoders {
+		if err := v.accept(ctx, frame); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // report tells how much of the picture is encoded, in steps worth showing.
@@ -1447,6 +1567,9 @@ func (p *videoPreparation) flush(ctx context.Context) error {
 		}
 		if err := v.drain(); err != nil {
 			return err
+		}
+		if v.returned != v.next {
+			return fmt.Errorf("%w: %d of %d came back", errEngineMissedCut, v.returned, v.next)
 		}
 		if err := v.output.finish(); err != nil {
 			return err

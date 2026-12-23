@@ -39,6 +39,8 @@ type Engine struct {
 	Downloads *DownloadManager
 	// TransferFailed hears each transfer that failed for good, while a sync runs. Set it before the first sync.
 	TransferFailed func(error)
+	// GPUFailed, when set, gets why the CPU packages an episode the GPU tried.
+	GPUFailed func(error)
 	// ArtworkKnown hears the show's artwork URL as soon as a sync knows it,
 	// before the show's transfers finish, so surfaces can show it without
 	// waiting for a catalog refresh. Set it before the first sync.

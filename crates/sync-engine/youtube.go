@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -957,6 +958,14 @@ func preparationDiagnostics() io.Writer {
 	return os.Stderr
 }
 
+// gpuFailed notes an episode the CPU packages after the GPU couldn't.
+func (t *videoImport) gpuFailed(err error) {
+	slog.Warn("GPU packaging failed", "item", t.id, "error", err)
+	if t.engine.GPUFailed != nil {
+		t.engine.GPUFailed(err)
+	}
+}
+
 // packageMedia packages the downloaded media and returns its duration in seconds.
 func (t *videoImport) packageMedia(ctx context.Context, media *Media, chapters []packager.Chapter) (int64, error) {
 	if !t.audio {
@@ -969,6 +978,7 @@ func (t *videoImport) packageMedia(ctx context.Context, media *Media, chapters [
 			chapters,
 			preparationDiagnostics(),
 			func(share float64) { t.engine.Downloads.advance(t.id, PrepareStage(), share) },
+			t.gpuFailed,
 		)
 	}
 	prepared := filepath.Join(t.directory, packager.AudioName)

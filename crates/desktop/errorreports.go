@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	s "github.com/listenbox/client/crates/sync-engine"
@@ -20,6 +21,8 @@ import (
 const (
 	// transferPlace files every failed transfer together, by the type of what failed it.
 	transferPlace = "sync: transfer"
+	// packagingPlace files every episode a GPU failed to package together.
+	packagingPlace = "sync: GPU packaging"
 	// crashFile keeps what the Go runtime prints as the app dies, for the next launch to report.
 	crashFile = "crash.log"
 	// quitReportingTimeout is the longest quitting waits for reports still on their way.
@@ -49,6 +52,9 @@ func newErrorReporter(client *s.Client) *errorReporter {
 		System:  runtime.GOOS + "/" + runtime.GOARCH,
 	})}
 	client.Engine.TransferFailed = func(err error) { r.report(err, transferPlace) }
+	// A graphics driver that fails one episode fails them all: once a run is enough.
+	var once sync.Once
+	client.Engine.GPUFailed = func(err error) { once.Do(func() { r.report(err, packagingPlace) }) }
 	return r
 }
 

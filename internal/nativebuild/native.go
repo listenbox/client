@@ -249,7 +249,7 @@ func Build(ctx context.Context, root string) error {
 	if err := os.MkdirAll(sourceRoot, privateDirectoryMode); err != nil {
 		return err
 	}
-	stamp := "go-astiav-9.0.2-x264-" + x264Commit[:12] + "-v2-" + runtime.GOOS + "-" + runtime.GOARCH
+	stamp := "go-astiav-9.0.2-x264-" + x264Commit[:12] + "-v3-" + runtime.GOOS + "-" + runtime.GOARCH
 	if runtime.GOOS == windowsOS || runtime.GOOS == darwinOS {
 		if runtime.GOOS == darwinOS {
 			stamp += "-apple-sdk-v2"
@@ -482,6 +482,8 @@ func ffmpegArguments(ctx context.Context, toolchain Toolchain, buildPrefix strin
 		"--enable-filter=abuffer,abuffersink,aresample,aformat,anull,buffer,buffersink,sc" +
 			"ale,format,fps,null",
 	}
+	args = append(args, gpuArguments()...)
+
 	if runtime.GOARCH == arm64Arch {
 		args = append(args, "--arch=aarch64", "--disable-x86asm")
 	}
@@ -508,4 +510,28 @@ func ffmpegArguments(ctx context.Context, toolchain Toolchain, buildPrefix strin
 		args = append(args, "--x86asmexe="+filepath.ToSlash(toolchain.Command(ctx, "nasm").Path))
 	}
 	return args
+}
+
+// gpuArguments enable the GPU's decoders and encoder. Autodetection is off, so
+// nothing else of either system is linked.
+func gpuArguments() []string {
+	switch runtime.GOOS {
+	case darwinOS:
+		return []string{
+			"--enable-videotoolbox",
+			"--enable-hwaccel=h264_videotoolbox,hevc_videotoolbox,vp9_videotoolbox",
+			"--enable-encoder=h264_videotoolbox",
+		}
+	case windowsOS:
+		return []string{
+			"--enable-d3d11va",
+			"--enable-mediafoundation",
+			// FFmpeg compiles each d3d11va2 decoder only along with its older d3d11va one.
+			"--enable-hwaccel=h264_d3d11va,hevc_d3d11va,vp9_d3d11va",
+			"--enable-hwaccel=h264_d3d11va2,hevc_d3d11va2,vp9_d3d11va2",
+			"--enable-encoder=h264_mf",
+		}
+	default:
+		return nil
+	}
 }

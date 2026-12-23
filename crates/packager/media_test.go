@@ -166,7 +166,7 @@ func prepareVideoFixture(t *testing.T, separate, long bool) string {
 			t.Errorf("encoding went from %f to %f", encoded, share)
 		}
 		encoded = share
-	})
+	}, nil)
 	requireNoError(t, err)
 	if encoded < 0.9 {
 		t.Errorf("encoding was last reported at %f", encoded)
@@ -262,7 +262,7 @@ func TestStillVideoIsSizedByItsPicture(t *testing.T) {
 	requireNoError(t, os.WriteFile(filepath.Join(directory, "source-video"), raw, 0o600))
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	defer cancel()
-	_, err = PrepareVideo(ctx, directory, false, 1080, "en", nil, nil, nil)
+	_, err = PrepareVideo(ctx, directory, false, 1080, "en", nil, nil, nil, nil)
 	requireNoError(t, err)
 	renditions, err := os.ReadDir(filepath.Join(directory, "hls", "video"))
 	requireNoError(t, err)
@@ -328,7 +328,7 @@ func TestInterruptedPreparationStartsOver(t *testing.T) {
 	prepareAgain := func(ctx context.Context, progress func(float64)) error {
 		requireNoError(t, os.Remove(filepath.Join(directory, AudioName)))
 		requireNoError(t, os.RemoveAll(filepath.Join(directory, "hls")))
-		_, err := PrepareVideo(ctx, directory, false, 1080, "en", nil, nil, progress)
+		_, err := PrepareVideo(ctx, directory, false, 1080, "en", nil, nil, progress, nil)
 		return err
 	}
 	ctx, cancel := context.WithCancel(t.Context())

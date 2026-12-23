@@ -47,7 +47,7 @@ PKG_CONFIG_PATH = "{{config_root}}/.cache/ffmpeg/lib/pkgconfig"
 # Go's build cache keys cgo packages by CGO_* flags but not by pkg-config
 # output, so go-astiav keeps linking the previous codec libraries. Change this
 # whenever internal/nativebuild changes which libraries it builds.
-CGO_CPPFLAGS = "-DLISTENBOX_NATIVE_CODECS=x264_9e41c07d2b68"
+CGO_CPPFLAGS = "-DLISTENBOX_NATIVE_CODECS=x264_gpu_v3"
 # Tailscale SQLite's monotonic clock uses MinGW's winpthreads implementation.
 # Link it statically for both tests and the distributed application.
 # CGO packages repeat shared native dependencies; Apple's linker already ignores
