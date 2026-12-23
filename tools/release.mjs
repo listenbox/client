@@ -160,7 +160,11 @@ async function publish(directory) {
   }
   const release = await identity(process.env.GITHUB_REF_NAME);
   const files = await verifyArtifacts(directory, release);
-  await assertForward(release);
+  const latest = await api('releases/latest', 'GET', undefined, true);
+  if (latest && compareVersions(latest.tag_name.replace(/^v/, ''), release.version) > 0) {
+    console.log(`${latest.tag_name} is already out, so ${release.tag} is not published.`);
+    return;
+  }
   const remoteTag = await api(`commits/${release.tag}`);
   if (remoteTag.sha !== release.commit) throw new Error('Remote tag no longer matches the built commit.');
   let existing = await api(`releases/tags/${release.tag}`, 'GET', undefined, true);

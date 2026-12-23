@@ -10,9 +10,11 @@ if [[ -n "$release_tag" && -n "$source_commit" ]]; then
     echo 'Release source trailer does not match its parent commit.' >&2
     exit 1
   fi
-  git fetch --no-recurse-submodules origin master
-  if [[ "$source_commit" != "$(git rev-parse origin/master)" ]]; then
-    echo 'Skipping native builds for a superseded release source.'
+  # A newer push doesn't stop this release. A newer release that is out does.
+  latest="$(gh api 'repos/listenbox/client/releases/latest' --jq .tag_name)"
+  if [[ "$latest" != "$release_tag" &&
+    "$(printf '%s\n' "$latest" "$release_tag" | sort -V | tail -n 1)" == "$latest" ]]; then
+    echo "Skipping native builds: $latest is already out."
     current=false
   fi
 fi

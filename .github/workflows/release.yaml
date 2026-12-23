@@ -30,6 +30,7 @@ jobs:
       - name: Validate stable release identity
         id: identity
         env:
+          GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
         run: bash tools/release-validate.sh "$RELEASE_TAG"
   native:
@@ -75,9 +76,6 @@ jobs:
             assembler: ''
             artifact-directory: installers
             installer-suffix: -setup.exe
-    concurrency:
-      group: desktop-${{ matrix.id }}-${{ startsWith(github.ref, 'refs/tags/v') && 'stable' || github.ref }}
-      cancel-in-progress: ${{ startsWith(github.ref, 'refs/tags/v') }}
     env:
       LISTENBOX_PRODUCTION_RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') && '1' || '0' }}
       LISTENBOX_SOURCE_COMMIT: ${{ github.sha }}
@@ -87,6 +85,19 @@ jobs:
       - name: Preserve Unix line endings on Windows
         if: runner.os == 'Windows'
         run: git config --global core.autocrlf input
+      # GitHub's x64 machines have a slow system disk and a fast one for work.
+      # With Go's files and the tests' on the slow one, a machine sometimes
+      # stood still for eight seconds as the tests started.
+      - name: Build and test on the fast disk
+        if: runner.os == 'Windows'
+        run: |
+          mkdir -p "$RUNNER_TEMP/go-build" "$RUNNER_TEMP/go-mod" "$RUNNER_TEMP/tmp"
+          {
+            printf 'GOCACHE=%s\\go-build\n' "$RUNNER_TEMP"
+            printf 'GOMODCACHE=%s\\go-mod\n' "$RUNNER_TEMP"
+            printf 'TEMP=%s\\tmp\n' "$RUNNER_TEMP"
+            printf 'TMP=%s\\tmp\n' "$RUNNER_TEMP"
+          } >> "$GITHUB_ENV"
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
@@ -230,9 +241,10 @@ jobs:
           retention-days: 14
   # GitHub drops a job that no runner took for 15 minutes, as it does with Macs
   # on a busy evening. Nothing of ours failed: queue the release again, for
-  # about two hours.
+  # about two hours. The script tells a dropped job by its message: its result
+  # here is neither "cancelled" nor "failure".
   requeue:
-    if: always() && startsWith(github.ref, 'refs/tags/v') && contains(fromJSON('["cancelled", "failure"]'), needs.native.result) && inputs.tries < 8
+    if: always() && startsWith(github.ref, 'refs/tags/v') && inputs.tries < 8
     needs: native
     runs-on: ubuntu-24.04
     permissions:
@@ -251,6 +263,7 @@ jobs:
     concurrency:
       group: desktop-stable-publish
       cancel-in-progress: false
+      queue: max
     environment: desktop-release
     runs-on: ubuntu-24.04
     permissions:

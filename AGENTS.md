@@ -59,10 +59,10 @@
   the native workflow. GitHub's built-in token does not trigger tag-push workflows.
   Native builds run on pull requests, `v*` tag pushes, and tag dispatches; never
   add a branch-push trigger, which would duplicate native builds.
-- A newer tagged release cancels unfinished native build jobs. Publication
-  remains serialized and is never canceled by a newer release. Reserved versions
-  remain immutable, so cancellation may leave gaps in patch numbers. No manual
-  deployment approval is required. Actions publishes all desktop installers and
+- A new push never cancels an older release's builds. They run side by side and
+  publish one at a time; a release that finishes after a newer one is out is not
+  published. Reserved versions remain immutable, so patch numbers may have gaps.
+  No manual deployment approval is required. Actions publishes all desktop installers and
   update feeds together after native builds and publication checks succeed.
   Branch/PR builds never publish releases; already published tags are skipped.
 - GitHub drops a job that no runner took for 15 minutes, mostly Macs. The
