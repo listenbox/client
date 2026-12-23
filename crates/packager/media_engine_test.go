@@ -68,25 +68,34 @@ func TestSystemVideoEncoderMakesAPlayablePackage(t *testing.T) {
 	}
 }
 
-// An encoder that returns pictures out of order, as a graphics driver might,
-// is caught partway, and an episode the app ended on is not tried there again:
-// both leave the CPU an empty package to fill.
+// A graphics driver might return pictures out of order, or other pictures than
+// it was given: here, only their top left part. Both are caught, and an episode
+// the app ended on is not tried there again. All leave the CPU an empty package
+// to fill.
 func TestCPUPackagesWhatTheGPUGetsWrong(t *testing.T) {
 	t.Parallel()
-	reordering := &mediaEngine{
-		encoder: softwareVideoEncoder, options: map[string]string{"preset": "veryfast", "bf": "2", "b-pyramid": "none"},
-		device: a.HardwareDeviceTypeNone, decoded: a.PixelFormatNone,
-	}
-	for name, abandoned := range map[string]bool{"reordered": false, "abandoned": true} {
+	for name, test := range map[string]struct {
+		options map[string]string
+		want    error
+	}{
+		"reordered":     {map[string]string{"bf": "2", "b-pyramid": "none"}, errEngineMissedCut},
+		"other picture": {map[string]string{"x264-params": "crop-rect=0,0,320,180"}, errEnginePicture},
+		"abandoned":     {map[string]string{}, nil},
+	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			directory := gpuFixture(t)
-			if abandoned {
+			test.options["preset"] = "veryfast"
+			engine := &mediaEngine{
+				encoder: softwareVideoEncoder, options: test.options,
+				device: a.HardwareDeviceTypeNone, decoded: a.PixelFormatNone,
+			}
+			if test.want == nil {
 				// #nosec G703 -- The test writes inside its own temporary directory.
 				requireNoError(t, os.WriteFile(filepath.Join(directory, gpuAttemptName), nil, 0o600))
 			}
-			done, reason := packageWith(t, directory, reordering)
-			if done || abandoned != (reason == nil) || (!abandoned && !errors.Is(reason, errEngineMissedCut)) {
+			done, reason := packageWith(t, directory, engine)
+			if done || !errors.Is(reason, test.want) {
 				t.Fatalf("done=%t reason=%v", done, reason)
 			}
 			if _, err := os.Stat(filepath.Join(directory, "hls")); !os.IsNotExist(err) {

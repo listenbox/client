@@ -454,6 +454,7 @@ type videoEncoder struct {
 	returned         int64
 	scaler           *a.SoftwareScaleContext
 	output           *mediaOutput
+	media            string // the file output writes
 	stream           *a.Stream
 	rate, inputTime  a.Rational
 	first            *int64
@@ -553,7 +554,9 @@ func (v *videoEncoder) openOutput(codec *a.Codec, destination string, rate a.Rat
 	v.stream.SetTimeBase(v.encoder.TimeBase())
 	v.stream.SetAvgFrameRate(rate)
 	v.stream.SetRFrameRate(rate)
-	return writeMediaHeader(v.output, hlsOptions(filepath.Dir(destination), segment))
+	options := hlsOptions(filepath.Dir(destination), segment)
+	v.media = options["hls_segment_filename"]
+	return writeMediaHeader(v.output, options)
 }
 
 func (v *videoEncoder) close() {
@@ -813,6 +816,9 @@ func prepareVideo(
 		return 0, err
 	}
 	if engine != nil {
+		if err := preparation.checkPictures(ctx, input); err != nil {
+			return 0, err
+		}
 		slog.Info("episode encoded on the GPU", "encoder", engine.encoder, "decoded_there", preparation.decodedOnGPU)
 	}
 	return preparation.finish()
