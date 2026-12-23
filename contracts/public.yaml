@@ -3097,28 +3097,6 @@ components:
         - downloads
         - podcast_consumers
       additionalProperties: false
-    SHA256Hex:
-      type: string
-      pattern: ^[a-f0-9]{64}$
-    ShowAnalyticsFilterSet:
-      type: object
-      properties:
-        id:
-          minimum: 1
-          type: integer
-          format: int64
-        methodology_version:
-          $ref: "#/components/schemas/NonEmptyString"
-        sha256:
-          $ref: "#/components/schemas/SHA256Hex"
-        activated_at:
-          $ref: "#/components/schemas/UnixMillis"
-      required:
-        - id
-        - methodology_version
-        - sha256
-        - activated_at
-      additionalProperties: false
     ShowAnalytics:
       description: Download and podcast consumer analytics for one show across a UTC
         date range, with supplemental episode, geography, app, and device
@@ -3193,16 +3171,7 @@ components:
           minimum: 0
           type: integer
           format: int64
-        filter_sets:
-          type: array
-          items:
-            $ref: "#/components/schemas/ShowAnalyticsFilterSet"
-          minItems: 0
-        methodology_version:
-          $ref: "#/components/schemas/NonEmptyString"
         generated_at:
-          $ref: "#/components/schemas/UnixMillis"
-        corrected_at:
           $ref: "#/components/schemas/UnixMillis"
         current_partial_day:
           type: boolean
@@ -3223,8 +3192,6 @@ components:
         - unattributed_app_downloads
         - devices
         - unattributed_device_downloads
-        - filter_sets
-        - methodology_version
         - generated_at
         - current_partial_day
       additionalProperties: false
@@ -4443,6 +4410,9 @@ components:
         - audio/flac
         - video/mp4
         - video/quicktime
+    SHA256Hex:
+      type: string
+      pattern: ^[a-f0-9]{64}$
     CreateEpisodeUploadSession:
       type: object
       properties:

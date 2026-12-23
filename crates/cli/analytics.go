@@ -113,10 +113,8 @@ func printShowAnalytics(report p.ShowAnalytics) {
 	printAnalyticsCountries(report.Countries, report.UnattributedCountryDownloads)
 	printAnalyticsApps(report.Apps, report.UnattributedAppDownloads)
 	printAnalyticsDevices(report.Devices, report.UnattributedDeviceDownloads)
-	fmt.Printf(
-		"\nMethodology: %s. Downloads are counted following the IAB Tech Lab Podcast "+
-			"Technical Measurement Guidelines v2.3.\n",
-		report.MethodologyVersion,
+	fmt.Println(
+		"\nDownloads are counted following the IAB Tech Lab Podcast Technical Measurement Guidelines v2.3.",
 	)
 }
 
@@ -154,7 +152,7 @@ func printAnalyticsCountries(countries []p.ShowAnalyticsCountry, unattributed in
 		fmt.Printf("    ... and %d more countries (use --json for all)\n", len(countries)-limit)
 	}
 	if unattributed > 0 {
-		fmt.Printf("    Unattributed (no country metadata): %d downloads\n", unattributed)
+		fmt.Printf("    Unknown country: %d downloads\n", unattributed)
 	}
 }
 
@@ -183,7 +181,7 @@ func printAnalyticsApps(apps []p.ShowAnalyticsApp, unattributed int64) {
 		fmt.Printf("    ... and %d more apps (use --json for all)\n", len(apps)-limit)
 	}
 	if unattributed > 0 {
-		fmt.Printf("    Unattributed (no app metadata): %d downloads\n", unattributed)
+		fmt.Printf("    Unknown app: %d downloads\n", unattributed)
 	}
 }
 
@@ -199,7 +197,7 @@ func printAnalyticsDevices(devices []p.ShowAnalyticsDevice, unattributed int64) 
 		)
 	}
 	if unattributed > 0 {
-		fmt.Printf("    Unattributed (no device metadata): %d downloads\n", unattributed)
+		fmt.Printf("    Unknown device: %d downloads\n", unattributed)
 	}
 }
 
