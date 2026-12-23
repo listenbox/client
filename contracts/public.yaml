@@ -2548,7 +2548,16 @@ components:
         title:
           $ref: "#/components/schemas/NonEmptyString"
         slug:
-          $ref: "#/components/schemas/ShowSlug"
+          type: string
+          minLength: 1
+          maxLength: 63
+          description: "The podcast's address: lowercase letters, digits and single
+            hyphens. With youtube_url, an address made from a title with
+            underscores is also taken, and the podcast gets a readable one from
+            its title instead."
+          examples:
+            - my-daily-show
+          pattern: ^[a-z0-9][a-z0-9_-]*$
         source_kind:
           $ref: "#/components/schemas/ShowSourceKind"
         language:
