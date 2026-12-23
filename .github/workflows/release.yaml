@@ -6,6 +6,11 @@ on:
     tags: [v*]
   pull_request:
   workflow_dispatch:
+    inputs:
+      tries:
+        description: How many times this release was queued, this one included
+        type: number
+        default: 1
 permissions:
   contents: read
   actions: read
@@ -223,6 +228,23 @@ jobs:
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 14
+  # GitHub drops a job that no runner took for 15 minutes, as it does with Macs
+  # on a busy evening. Nothing of ours failed: queue the release again, for
+  # about two hours.
+  requeue:
+    if: always() && startsWith(github.ref, 'refs/tags/v') && contains(fromJSON('["cancelled", "failure"]'), needs.native.result) && inputs.tries < 8
+    needs: native
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: write
+      checks: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TRIES: ${{ inputs.tries }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash tools/release-requeue.sh "$GITHUB_REF_NAME" "$GITHUB_RUN_ID" "$((TRIES + 1))"
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [identity, native]

@@ -65,6 +65,8 @@
   deployment approval is required. Actions publishes all desktop installers and
   update feeds together after native builds and publication checks succeed.
   Branch/PR builds never publish releases; already published tags are skipped.
+- GitHub drops a job that no runner took for 15 minutes, mostly Macs. The
+  `requeue` job then queues the whole release again, up to eight times.
 
 ## YouTube.js fork and upstream fixes
 
