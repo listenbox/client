@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -41,8 +42,10 @@ const (
 func (v Video) URL() string { return "https://www.youtube.com/watch?v=" + v.ID }
 
 type PlaylistSnapshot struct {
-	Title            string  `json:"title"`
-	ArtworkURL       string  `json:"artwork_url"`
+	Title      string `json:"title"`
+	ArtworkURL string `json:"artwork_url"`
+	// OwnerPictureURL is the square picture of the channel whose playlist it is.
+	OwnerPictureURL  string  `json:"owner_picture_url"`
 	Present          []Video `json:"present"`
 	EstimatedSeconds int64   `json:"estimated_seconds"`
 	CanRemove        bool    `json:"can_remove"`
@@ -183,7 +186,7 @@ func (yt *YouTube) CompletePlaylist(
 	page youtubei.Playlist,
 	progress func(PlaylistScan),
 ) (PlaylistSnapshot, error) {
-	snapshot := PlaylistSnapshot{CanRemove: true}
+	snapshot := PlaylistSnapshot{OwnerPictureURL: ownerPictureURL(page), CanRemove: true}
 	seen := make(map[string]bool)
 	unknown := 0
 	var err error
@@ -644,6 +647,19 @@ func thumbnailURL(thumbnails []youtubei.Thumbnail) string {
 	}
 	return selected.URL
 }
+
+// ownerPictureURL is the address of a playlist owner's square picture in the
+// size Apple Podcasts needs of a cover. YouTube lists it up to 176 pixels, but
+// Google serves it, as a JPEG, in whatever size its address names, enlarging a
+// smaller original.
+func ownerPictureURL(page youtubei.Playlist) string {
+	if page.Author == nil {
+		return ""
+	}
+	return pictureSizePattern.ReplaceAllString(thumbnailURL(page.Author.Thumbnails), "=s1400-")
+}
+
+var pictureSizePattern = regexp.MustCompile(`=s\d+-`)
 
 type youtubeTransport struct {
 	api           *API

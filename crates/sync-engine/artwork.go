@@ -41,35 +41,36 @@ func (api *API) UploadArtworkFile(ctx context.Context, show, path string) (strin
 	return api.UploadArtwork(ctx, show, raw)
 }
 
-// UploadSourceArtwork retrieves a public cover and uploads it as the show's
-// artwork, returning the completed asset with its public URL.
-func (api *API) UploadSourceArtwork(ctx context.Context, show, source string) (p.ImageAsset, error) {
+// downloadArtwork retrieves a public cover, ready to upload, and its type.
+func (api *API) downloadArtwork(ctx context.Context, source string) ([]byte, string, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, source, nil)
 	if err != nil {
-		return p.ImageAsset{}, err
+		return nil, "", err
 	}
 	response, err := api.Do(request)
 	if err != nil {
-		return p.ImageAsset{}, err
+		return nil, "", err
 	}
 	defer response.Body.Close()
 	raw, err := ReadBounded(response.Body, artworkDownloadLimit)
 	if err != nil {
-		return p.ImageAsset{}, err
+		return nil, "", err
 	}
-	return api.uploadArtwork(ctx, show, raw)
+	return prepareArtwork(raw)
 }
 
 func (api *API) UploadArtwork(ctx context.Context, show string, raw []byte) (string, error) {
-	completed, err := api.uploadArtwork(ctx, show, raw)
+	raw, contentType, err := prepareArtwork(raw)
+	if err != nil {
+		return "", err
+	}
+	completed, err := api.uploadArtwork(ctx, show, raw, contentType)
 	return completed.Id, err
 }
 
-func (api *API) uploadArtwork(ctx context.Context, show string, raw []byte) (p.ImageAsset, error) {
-	raw, contentType, err := prepareArtwork(raw)
-	if err != nil {
-		return p.ImageAsset{}, err
-	}
+// uploadArtwork uploads a prepared cover as the show's artwork, returning the
+// completed asset with its public URL.
+func (api *API) uploadArtwork(ctx context.Context, show string, raw []byte, contentType string) (p.ImageAsset, error) {
 	var signed p.CreatedImageUploadPresign
 	if err := api.JSON(
 		ctx,

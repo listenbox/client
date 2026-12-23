@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/url"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -837,10 +838,11 @@ func (r *syncRun) updateArtwork(ctx context.Context) error {
 		r.engine.artworkKnown(r.show, imageURL)
 		return nil
 	}
-	if r.snapshot.ArtworkURL == "" {
-		return nil
+	raw, contentType, err := r.sourceArtwork(ctx)
+	if err != nil || raw == nil {
+		return err
 	}
-	image, err := r.api.UploadSourceArtwork(ctx, r.before.Show.Id, r.snapshot.ArtworkURL)
+	image, err := r.api.uploadArtwork(ctx, r.before.Show.Id, raw, contentType)
 	if err != nil {
 		return err
 	}
@@ -856,6 +858,33 @@ func (r *syncRun) updateArtwork(ctx context.Context) error {
 	}
 	r.engine.artworkKnown(r.show, image.PublicUrl)
 	return nil
+}
+
+// sourceArtwork downloads the cover the show's source offers, nil when it
+// offers none: a channel's own picture, else the artwork of its playlist,
+// which is all a playlist or a video has. A channel whose cover cannot be
+// downloaded syncs without one, and its next sync tries again.
+func (r *syncRun) sourceArtwork(ctx context.Context) ([]byte, string, error) {
+	source, err := url.Parse(r.collection)
+	if err != nil {
+		return nil, "", err
+	}
+	pictures := []string{r.snapshot.ArtworkURL}
+	channel := strings.HasPrefix(collectionPlaylistID(source), "UU")
+	if channel {
+		pictures = []string{r.snapshot.OwnerPictureURL, r.snapshot.ArtworkURL}
+	}
+	for _, picture := range pictures {
+		if picture == "" {
+			continue
+		}
+		raw, contentType, err := r.api.downloadArtwork(ctx, picture)
+		if err == nil || !channel || ctx.Err() != nil {
+			return raw, contentType, err
+		}
+		slog.Warn("channel cover download failed", "error", err)
+	}
+	return nil, "", nil
 }
 
 func (e *Engine) artworkKnown(show, target string) {
