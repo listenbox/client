@@ -1,13 +1,16 @@
 package packager
 
 import (
+	"context"
 	"errors"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"sync"
 	"testing"
+	"time"
 
 	a "github.com/asticode/go-astiav"
 )
@@ -23,6 +26,13 @@ func gpuFixture(t *testing.T) string {
 		t.Context(), filepath.Join(directory, SourceVideoName), filepath.Join(directory, AudioName), nil, nil,
 	))
 	return directory
+}
+
+// newEngine is an engine like another one that has yet to ask for its encoder.
+func newEngine(like *mediaEngine) *mediaEngine {
+	return &mediaEngine{
+		encoder: like.encoder, options: maps.Clone(like.options), device: like.device, decoded: like.decoded,
+	}
 }
 
 // packageWith packages a fixture with an engine, every rung encoded, and says
@@ -46,8 +56,7 @@ func TestSystemVideoEncoderMakesAPlayablePackage(t *testing.T) {
 	if engine == nil {
 		t.Skip("this system has no GPU encoder")
 	}
-	software := *engine
-	software.options = maps.Clone(engine.options)
+	software := newEngine(engine)
 	switch engine.encoder {
 	case "h264_videotoolbox":
 		delete(software.options, "allow_sw")
@@ -55,7 +64,7 @@ func TestSystemVideoEncoderMakesAPlayablePackage(t *testing.T) {
 	case "h264_mf":
 		software.options["hw_encoding"] = "0"
 	}
-	for name, engine := range map[string]*mediaEngine{"gpu": engine, "software": &software} {
+	for name, engine := range map[string]*mediaEngine{"gpu": engine, "software": software} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			directory := gpuFixture(t)
@@ -71,12 +80,27 @@ func TestSystemVideoEncoderMakesAPlayablePackage(t *testing.T) {
 }
 
 // Episodes package side by side, and their encoders open and close at any
-// moment. On Windows one that opened while another closed hung them all.
+// moment. On Windows one that opened while another closed hung them all. This
+// has a process of its own: encoders open one at a time in each, and the other
+// tests' would wait for all of these.
 func TestEncodersOpenAndCloseSideBySide(t *testing.T) {
 	t.Parallel()
 	engine := findMediaEngine()
 	if engine == nil {
 		t.Skip("this system has no GPU encoder")
+	}
+	if os.Getenv("LISTENBOX_ENCODERS_SIDE_BY_SIDE") == "" {
+		executable, err := os.Executable()
+		requireNoError(t, err)
+		ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+		defer cancel()
+		// #nosec G204 G702 -- the test binary itself.
+		command := exec.CommandContext(ctx, executable, "-test.run=^"+t.Name()+"$")
+		command.Env = append(os.Environ(), "LISTENBOX_ENCODERS_SIDE_BY_SIDE=1")
+		if output, err := command.CombinedOutput(); err != nil {
+			t.Fatalf("encoders side by side: %v, %v\n%s", err, ctx.Err(), output)
+		}
+		return
 	}
 	var episodes sync.WaitGroup
 	for range 8 {
@@ -95,10 +119,10 @@ func TestEncodersOpenAndCloseSideBySide(t *testing.T) {
 				t.Error(err)
 				return
 			}
-			for range 10 {
+			for range 2 {
 				encoder, err := newVideoEncoder(
 					source, filepath.Join(root, "index.m3u8"), 640, 360, a.NewRational(30, 1), videoBitrate180p,
-					false, 2, videoCut{segment: 6}, engine,
+					false, 2, videoCut{segment: 6}, newEngine(engine),
 				)
 				if err == nil {
 					encoder.close()

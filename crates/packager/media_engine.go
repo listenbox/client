@@ -43,6 +43,10 @@ type mediaEngine struct {
 	device  a.HardwareDeviceType
 	// decoded is the format of a picture still in the GPU's memory.
 	decoded a.PixelFormat
+	// missing is set once the system says that it has no such encoder, which
+	// can take Windows seconds. No episode after that asks again.
+	// engineLifecycle guards it.
+	missing bool
 }
 
 // The linked FFmpeg has each engine's encoder only on the system it is for.
@@ -87,7 +91,12 @@ func (e *mediaEngine) open(encoder *a.CodecContext, codec *a.Codec, options *a.D
 	}
 	engineLifecycle.Lock()
 	defer engineLifecycle.Unlock()
-	return encoder.Open(codec, options)
+	if e.missing {
+		return errNoSuchEncoder
+	}
+	err := encoder.Open(codec, options)
+	e.missing = errors.Is(err, errNoSuchEncoder)
+	return err
 }
 
 // free closes and frees encoder.
