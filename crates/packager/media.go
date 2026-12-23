@@ -775,7 +775,7 @@ func prepareVideo(
 	engine *mediaEngine,
 	progress func(float64),
 ) (int64, error) {
-	input, err := openMedia(filepath.Join(directory, SourceVideoName))
+	input, err := openMedia(filepath.Join(directory, copied.encodedFrom()))
 	if err != nil {
 		return 0, err
 	}

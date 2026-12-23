@@ -97,8 +97,8 @@ func titleBand(c *ui.Context, gap, floor float32) float32 {
 
 // dragBand is the strip over a pane that moves the window, as a title bar
 // would, kept clear of the window controls.
-func dragBand(c *ui.Context, height float32) {
-	ui.Row(c).FillWidth().Height(height).Shrink(0).DragWindow()
+func dragBand(c *ui.Context, height float32) ui.Element {
+	return ui.Row(c).FillWidth().Height(height).Shrink(0).DragWindow()
 }
 
 func (w *Workspace) signIn(c *ui.Context) {
@@ -274,27 +274,40 @@ func episodeCount(count int64) string {
 }
 
 func (w *Workspace) content(c *ui.Context) {
-	ui.Column(c).Fill().MinWidth(0).Background(tokens(c).window).Children(func() {
-		dragBand(c, titleBand(c, contentTop, contentInset))
-		// Settings and the import form scroll as a whole page; the podcast
-		// page keeps its header still and scrolls its episodes.
-		if w.settingsOpen || w.importOpen || w.creating {
+	d := tokens(c)
+	top := titleBand(c, contentTop, contentInset)
+	ui.Column(c).Fill().MinWidth(0).Background(d.window).Children(func() {
+		// Every page scrolls as a whole, its scroll bar at the pane's edge,
+		// and fades out under the strip that moves the window.
+		show := w.show()
+		switch form := w.settingsOpen || w.importOpen || w.creating; {
+		case form:
 			ui.Scroll(c).Grow(1).MinHeight(0).MinWidth(0).Children(func() {
-				ui.Column(c).FillWidth().Padding(0, contentInset, contentInset, contentInset).Children(func() {
-					w.contentBody(c)
+				ui.Column(c).FillWidth().Padding(top, contentInset, contentInset, contentInset).Children(func() {
+					w.notices(c)
+					if w.settingsOpen {
+						w.settings(c)
+					} else {
+						w.importForm(c)
+					}
 				})
 			})
-			return
+		case show != nil:
+			w.podcast(c, *show, top)
+		default:
+			ui.Column(c).Grow(1).MinHeight(0).MinWidth(0).Padding(top, contentInset, 0, contentInset).Children(func() {
+				w.notices(c)
+				w.emptyLibrary(c)
+			})
 		}
-		ui.Column(c).Grow(1).MinHeight(0).MinWidth(0).Padding(0, contentInset, 0, contentInset).Children(func() {
-			w.contentBody(c)
+		dragBand(c, top).Absolute().Top(0).Left(0).LinearGradient(ui.LinearGradient{
+			From: d.window, To: d.window.Alpha(0), Angle: gradientDown, Start: bandFade, End: 1,
 		})
 	})
 }
 
-// contentBody is the content pane's page: a notice, then settings, the import
-// form, the selected podcast or the empty library.
-func (w *Workspace) contentBody(c *ui.Context) {
+// notices is the failure a page opens with, if there is one.
+func (w *Workspace) notices(c *ui.Context) {
 	switch show := w.show(); {
 	case w.settingsOpen:
 	case w.errorText != "":
@@ -303,16 +316,6 @@ func (w *Workspace) contentBody(c *ui.Context) {
 		// A podcast's sync failure shows on that podcast's page only.
 		id := show.Id
 		w.notice(c, w.failures[id], func() { delete(w.failures, id) })
-	}
-	switch {
-	case w.settingsOpen:
-		w.settings(c)
-	case w.importOpen || w.creating:
-		w.importForm(c)
-	case w.show() != nil:
-		w.podcast(c, *w.show())
-	default:
-		w.emptyLibrary(c)
 	}
 }
 
@@ -443,7 +446,37 @@ func (w *Workspace) progress(id string) syncCounts {
 	return counts
 }
 
-func (w *Workspace) podcast(c *ui.Context, show p.Show) {
+// podcast is the selected podcast's page, one list that scrolls as a whole:
+// its header, then a line for each episode.
+func (w *Workspace) podcast(c *ui.Context, show p.Show, top float32) {
+	counts := w.progress(show.Id)
+	if counts.failed == 0 {
+		w.notImported = false
+	}
+	lines := groupEpisodes(w.rows())
+	const header = 1
+	w.episodeList.Key = func(index int) any {
+		if index < header {
+			return "header"
+		}
+		return lines[index-header].key()
+	}
+	ui.List(c, &w.episodeList, header+len(lines), func(index int) {
+		if index < header {
+			ui.Column(c.Key("header")).FillWidth().Children(func() {
+				w.notices(c)
+				w.podcastHeader(c, show, counts, len(lines) > 0)
+			})
+			return
+		}
+		index -= header
+		episodeTableLine(c, lines[index], index > 0 && lines[index-1].group == "")
+	}).Grow(1).MinHeight(0).MinWidth(0).Padding(top, contentInset, contentInset, contentInset).Label("Episode list")
+}
+
+// podcastHeader is what a podcast's page has above its episodes: its cover and
+// title, its facts, its sync, and the episode table's heading.
+func (w *Workspace) podcastHeader(c *ui.Context, show p.Show, counts syncCounts, listed bool) {
 	d := tokens(c)
 	ui.Row(c).Gap(d.xl).AlignItems(ui.Center).Children(func() {
 		w.coverView(c, value(show.ImageUrl), coverLarge)
@@ -463,17 +496,12 @@ func (w *Workspace) podcast(c *ui.Context, show p.Show) {
 		})
 	})
 	w.facts(c, show)
-	counts := w.progress(show.Id)
 	syncing := w.jobs[show.Id] != nil
 	ui.Column(c).FillWidth().Gap(d.md).Margin(sectionGap, 0, 0, 0).Children(func() {
 		w.syncStatus(c, show, counts, syncing)
 	})
-	hasIssues := counts.failed > 0
-	if !hasIssues {
-		w.notImported = false
-	}
-	ui.Column(c).FillWidth().Grow(1).MinHeight(0).Margin(sectionGap, 0, 0, 0).Children(func() {
-		w.episodeSection(c, show, w.rows(), hasIssues, syncing)
+	ui.Column(c).FillWidth().Margin(sectionGap, 0, 0, 0).Children(func() {
+		w.episodesHeading(c, show, listed, counts.failed > 0, syncing)
 	})
 }
 
@@ -766,9 +794,9 @@ func (w *Workspace) idleStatus(c *ui.Context, show p.Show, counts syncCounts) {
 	}
 }
 
-// episodeSection is the Episodes heading, the Not imported filter, the column
-// headers and the list.
-func (w *Workspace) episodeSection(c *ui.Context, show p.Show, rows []episodeRow, hasIssues, syncing bool) {
+// episodesHeading is the Episodes heading, the Not imported filter and the
+// column headers, or what stands in for a list with no episodes.
+func (w *Workspace) episodesHeading(c *ui.Context, show p.Show, listed, hasIssues, syncing bool) {
 	d := tokens(c)
 	ui.Row(c).FillWidth().Gap(d.sm).AlignItems(ui.Center).Height(controlHeight).Children(func() {
 		typeHeading.set(c, ui.Text(c, "Episodes"))
@@ -782,7 +810,7 @@ func (w *Workspace) episodeSection(c *ui.Context, show p.Show, rows []episodeRow
 			}
 		}
 	})
-	if len(rows) == 0 {
+	if !listed {
 		empty := "No episodes to show yet."
 		if w.checking {
 			empty = "Loading episodes…"
@@ -804,7 +832,6 @@ func (w *Workspace) episodeSection(c *ui.Context, show p.Show, rows []episodeRow
 			column("Released").Width(releasedColumn).Shrink(0)
 			column("Duration").Width(durationColumn).Shrink(0).TextAlign(ui.End)
 		})
-	w.episodeTable(c, groupEpisodes(rows))
 }
 
 // episodeLine is one line of the episode table: a group's label with how many
@@ -813,6 +840,14 @@ type episodeLine struct {
 	group string
 	count int
 	row   episodeRow
+}
+
+// key tells the line from the others as they come, go and move.
+func (line episodeLine) key() string {
+	if line.group != "" {
+		return "group:" + line.group
+	}
+	return line.row.key
 }
 
 // The episode table's groups, in their order.
@@ -874,28 +909,19 @@ func groupEpisodes(rows []episodeRow) []episodeLine {
 	return lines
 }
 
-// episodeTable lists the grouped rows: a title that links to its YouTube
-// video, with its state beside it, then its release date and its duration in
-// their columns.
-func (w *Workspace) episodeTable(c *ui.Context, lines []episodeLine) {
-	d := tokens(c)
-	w.episodeList.Key = func(index int) any {
-		if lines[index].group != "" {
-			return "group:" + lines[index].group
-		}
-		return lines[index].row.key
+// episodeTableLine is a group's label, or an episode: a title that links to its
+// YouTube video, with its state beside it, then its release date and its
+// duration in their columns.
+func episodeTableLine(c *ui.Context, line episodeLine, ruled bool) {
+	if line.group == "" {
+		episodeTile(c, line.row, ruled)
+		return
 	}
-	ui.List(c, &w.episodeList, len(lines), func(index int) {
-		line := lines[index]
-		if line.group != "" {
-			typeColumn.set(c, ui.Text(c.Key("group:"+line.group), fmt.Sprintf("%s · %d", line.group, line.count))).
-				TextColor(d.fgFaint).
-				FontFeatures("tnum").
-				Padding(d.lg, 0, d.xs, 0)
-			return
-		}
-		episodeTile(c, line.row, index > 0 && lines[index-1].group == "")
-	}).Grow(1).MinHeight(0).Label("Episode list")
+	d := tokens(c)
+	typeColumn.set(c, ui.Text(c.Key(line.key()), fmt.Sprintf("%s · %d", line.group, line.count))).
+		TextColor(d.fgFaint).
+		FontFeatures("tnum").
+		Padding(d.lg, 0, d.xs, 0)
 }
 
 // episodeTile is one episode's row, ruled from the row above it.

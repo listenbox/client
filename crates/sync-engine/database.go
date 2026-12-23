@@ -8,9 +8,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -351,27 +353,10 @@ func (db *Database) SaveRange(
 
 func (db *Database) Forget(ctx context.Context, origin, show, source string) error {
 	ctx = context.WithoutCancel(ctx)
-	rows, err := db.readers.QueryContext(
-		ctx,
-		"SELECT operation_id FROM transfers WHERE origin IS ? AND show_slug IS ? AND sour"+
-			"ce_url IS ?",
-		origin,
-		show,
-		source,
-	)
+	ids, err := db.strings(ctx,
+		"SELECT operation_id FROM transfers WHERE origin IS ? AND show_slug IS ? AND source_url IS ?",
+		origin, show, source)
 	if err != nil {
-		return err
-	}
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return err
-		}
-		ids = append(ids, id)
-	}
-	if err := rows.Close(); err != nil {
 		return err
 	}
 	for _, id := range ids {
@@ -625,6 +610,68 @@ func (db *Database) adoptShows(ctx context.Context, origin string, shows ...p.Sh
 	return tx.Commit()
 }
 
+// savedSession is the upload the operation's package was admitted to, or "".
+func (db *Database) savedSession(ctx context.Context, operation string) (string, error) {
+	sessions, err := db.strings(ctx,
+		"SELECT upload_session_id FROM transfers WHERE operation_id IS ? AND upload_session_id IS NOT NULL", operation)
+	return strings.Join(sessions, ""), err
+}
+
+// savedShows are the podcasts the journal keeps unfinished imports of.
+func (db *Database) savedShows(ctx context.Context, origin string) ([]string, error) {
+	return db.strings(ctx, "SELECT DISTINCT show_slug FROM transfers WHERE origin IS ?", origin)
+}
+
+// discardLeftovers deletes the unfinished imports of these podcasts, which this
+// computer imports no longer, and every folder that belongs to no import.
+func (db *Database) discardLeftovers(ctx context.Context, origin string, shows []string) error {
+	for _, show := range shows {
+		if err := db.forgetMissingTransfers(ctx, origin, show, nil); err != nil {
+			return err
+		}
+	}
+	// An import is in the journal before its folder is made, so a folder seen
+	// before the journal is read, and not in it, has no import.
+	folders, err := os.ReadDir(db.root)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	operations, err := db.strings(ctx, "SELECT operation_id FROM transfers")
+	if err != nil {
+		return err
+	}
+	for _, folder := range folders {
+		if uuid.Validate(folder.Name()) != nil || slices.Contains(operations, folder.Name()) {
+			continue
+		}
+		if err := os.RemoveAll(filepath.Join(db.root, folder.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// strings reads a query's one text column.
+func (db *Database) strings(ctx context.Context, query string, args ...any) ([]string, error) {
+	rows, err := db.readers.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var values []string
+	for rows.Next() {
+		var value string
+		if err := rows.Scan(&value); err != nil {
+			return nil, err
+		}
+		values = append(values, value)
+	}
+	return values, rows.Err()
+}
+
 // forgetMissingTransfers drops resumable work for videos a complete scan no
 // longer lists. Failed transfers are otherwise kept until they succeed, which
 // never happens once their source is gone; the API expires abandoned packages.
@@ -633,29 +680,15 @@ func (db *Database) forgetMissingTransfers(
 	origin, show string,
 	present map[string]bool,
 ) error {
-	rows, err := db.readers.QueryContext(ctx,
-		"SELECT DISTINCT source_url FROM transfers WHERE origin IS ? AND show_slug IS ?",
-		origin,
-		show,
-	)
+	saved, err := db.strings(ctx,
+		"SELECT DISTINCT source_url FROM transfers WHERE origin IS ? AND show_slug IS ?", origin, show)
 	if err != nil {
 		return err
 	}
-	var missing []string
-	for rows.Next() {
-		var source string
-		if err := rows.Scan(&source); err != nil {
-			rows.Close()
-			return err
+	for _, source := range saved {
+		if present[source] {
+			continue
 		}
-		if !present[source] {
-			missing = append(missing, source)
-		}
-	}
-	if err := rows.Close(); err != nil {
-		return err
-	}
-	for _, source := range missing {
 		if err := db.Forget(ctx, origin, show, source); err != nil {
 			return err
 		}

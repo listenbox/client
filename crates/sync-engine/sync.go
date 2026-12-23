@@ -58,9 +58,14 @@ type Engine struct {
 
 const (
 	// scanInterval is how often every subscribed podcast is checked.
-	scanInterval       = time.Hour
-	maximumSyncWorkers = 26
-	deferredReason     = "YouTube is rate-limiting this computer; retrying on the next sync"
+	scanInterval = time.Hour
+	// An episode's files stay on the computer from its download until it is
+	// published, so a sync's workers bound the disk space it takes. A video's
+	// are gigabytes: a few keep every stage busy, and downloading further ahead
+	// of the upload would only fill the disk.
+	maximumSyncWorkers  = 26
+	maximumVideoWorkers = 8
+	deferredReason      = "YouTube is rate-limiting this computer; retrying on the next sync"
 )
 
 func NewEngine(clock clockwork.Clock) *Engine {
@@ -522,7 +527,11 @@ func (r *syncRun) transferAdditions(
 	ids []string,
 ) error {
 	var group errgroup.Group
-	group.SetLimit(maximumSyncWorkers)
+	if r.before.Show.SourceKind == p.ShowSourceKindAudio {
+		group.SetLimit(maximumSyncWorkers)
+	} else {
+		group.SetLimit(maximumVideoWorkers)
+	}
 	var resultMu sync.Mutex
 	var failures []error
 	var limited error

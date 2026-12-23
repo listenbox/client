@@ -9,11 +9,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/gofrs/flock"
+	"github.com/google/uuid"
 	"github.com/jonboulle/clockwork"
 	p "github.com/listenbox/client/crates/sync-engine/publicapi"
 	"github.com/tailscale/sqlite"
@@ -562,5 +564,45 @@ func TestJournalFindsDownloadsSavedUnderASlug(t *testing.T) {
 		if found := operation(resumed.key, resumed.playlist); found != resumed.saved {
 			t.Errorf("%s lost its saved download: %s, not %s", resumed.key, found, resumed.saved)
 		}
+	}
+}
+
+// TestLibraryRefreshDeletesWhatNoImportNeeds leaves an unfinished import its
+// files and deletes the rest: those of a podcast that left the library, and
+// folders no import owns.
+func TestLibraryRefreshDeletesWhatNoImportNeeds(t *testing.T) {
+	t.Parallel()
+	config := Config{Directory: t.TempDir(), APIOrigin: "https://api.test"}
+	client := NewClient(config)
+	defer client.Close()
+	db, err := client.Engine.Database(t.Context(), config)
+	requireNoError(t, err)
+	saved := func(show string) string {
+		operation, err := db.Operation(t.Context(), config.APIOrigin, show, "https://www.youtube.com/watch?v=saved", "")
+		requireNoError(t, err)
+		directory, err := db.Directory(operation)
+		requireNoError(t, err)
+		return directory
+	}
+	kept, deleted := saved("shw_kept"), saved("shw_deleted")
+	unowned, foreign := filepath.Join(db.root, uuid.NewString()), filepath.Join(db.root, "someone's notes")
+	for _, directory := range []string{kept, deleted, unowned, foreign} {
+		requireNoError(t, os.MkdirAll(directory, 0o700))
+		requireNoError(t, os.WriteFile(filepath.Join(directory, "source-video"), []byte("video"), 0o600))
+	}
+	before := client.savedShows(t.Context())
+	// Imported while the library was loading, so the library misses it.
+	started := saved("shw_started")
+	requireNoError(t, os.MkdirAll(started, 0o700))
+	client.discardLeftovers(t.Context(), before, []p.Show{{Id: "shw_kept"}})
+	for directory, want := range map[string]bool{
+		kept: true, started: true, foreign: true, deleted: false, unowned: false,
+	} {
+		if _, err := os.Stat(directory); (err == nil) != want {
+			t.Errorf("%s is on the disk: %t, want %t", filepath.Base(directory), err == nil, want)
+		}
+	}
+	if left := client.savedShows(t.Context()); slices.Contains(left, "shw_deleted") || len(left) != 2 {
+		t.Errorf("the journal keeps imports of %q", left)
 	}
 }

@@ -35,6 +35,9 @@ func retryable(err error) bool {
 	if failure, ok := errors.AsType[*HTTPError](err); ok {
 		return failure.Status >= 500 && failure.Status < 600
 	}
+	if failure, ok := errors.AsType[*storageError](err); ok {
+		return failure.temporary()
+	}
 	if _, ok := errors.AsType[net.Error](err); ok {
 		return true
 	}

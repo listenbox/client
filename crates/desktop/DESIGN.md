@@ -280,7 +280,7 @@ The window opens at 1080 × 760 DIPs (minimum 840 × 600) with a hidden title ba
 
 **Sidebar**, inset 12: the ghost team switcher, a full-width near-black Import from YouTube action (label at the start, plus at the end), a filled search, then the podcast list (rows padded 8, a 30-DIP cover, title over status, 1 DIP between rows), and a footer of Reload (icon-only) and Settings (quiet) above a hairline.
 
-**Content**, inset 32: a 104-DIP cover on its radial ground beside the podcast title and two content-width handoff actions; then a 24-DIP gap to the facts strip; then 28 DIPs to the sync sentence; then 28 to Episodes. Readable text caps at 520 DIPs, forms at 560.
+**Content**, inset 32: a 104-DIP cover on its radial ground beside the podcast title and two content-width handoff actions; then a 24-DIP gap to the facts strip; then 28 DIPs to the sync sentence; then 28 to Episodes. All of it scrolls together, header and episodes, as every page does: nothing is pinned, the scroll bar sits at the pane's edge outside the inset, and the page fades out under the strip that moves the window. Readable text caps at 520 DIPs, forms at 560.
 
 **Spacing scale:** 4, 8, 12, 16, 24, 32 (xs to xxl), from the theme's spacing unit.
 

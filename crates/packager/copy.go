@@ -60,6 +60,16 @@ type videoCopy struct {
 	smaller int
 }
 
+// encodedFrom is the picture the encoded rungs are made from. With both pictures
+// copied that is only the seek preview, and the smaller one has all it needs
+// for a fraction of the decoding.
+func (c videoCopy) encodedFrom() string {
+	if c.smaller > 0 {
+		return SourceSmallerName
+	}
+	return SourceVideoName
+}
+
 // planVideoCopies plans what a directory's downloaded pictures give the
 // package as they are.
 func planVideoCopies(directory string, maxHeight int) (videoCopy, error) {

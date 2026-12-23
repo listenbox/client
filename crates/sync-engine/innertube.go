@@ -517,7 +517,7 @@ func (yt *YouTube) selectStreams(
 // two thirds of its height, as 720p is to 1080p. YouTube cuts all of a video's
 // H.264 pictures at the same moments, so players can switch between two of
 // them as they are. Nil when the selected picture has to be encoded anyway, or
-// has nothing under it.
+// has nothing under it that is at least half its height.
 func smallerVideo(videos []youtubei.Format, selected youtubei.Format) *youtubei.Format {
 	if !isH264(selected) {
 		return nil
@@ -526,7 +526,8 @@ func smallerVideo(videos []youtubei.Format, selected youtubei.Format) *youtubei.
 	var smaller *youtubei.Format
 	for i := range videos {
 		format := &videos[i]
-		if !isH264(*format) || format.HasAudio || *format.Height >= *selected.Height ||
+		if !isH264(*format) || format.HasAudio ||
+			*format.Height >= *selected.Height || *format.Height < *selected.Height/2 ||
 			streamFPS(*format) != streamFPS(selected) {
 			continue
 		}

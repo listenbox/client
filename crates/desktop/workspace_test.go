@@ -521,6 +521,35 @@ func TestLongImportShowsEveryStageBeforeItsFirstEpisodeLands(t *testing.T) {
 	}
 }
 
+// The podcast's page scrolls as a whole: its header leaves with its episodes,
+// and its scroll bar stays clear of their durations.
+func TestPodcastPageScrollsAsOne(t *testing.T) {
+	t.Parallel()
+	h := importingDesktop(t)
+	h.screen.Frame()
+	page, ok := h.screen.Find("Episode list")
+	if !ok {
+		t.Fatal("the podcast page is absent")
+	}
+	duration, ok := h.screen.Find("Duration")
+	if !ok || duration.X+duration.W > page.X+page.W-contentInset {
+		t.Fatalf("durations reach under the scroll bar: %+v in %+v", duration, page)
+	}
+	h.screen.Scroll(page.X+page.W/2, page.Y+page.H/2, 0, 340)
+	h.screen.Frame()
+	h.capture("importing-scrolled")
+	// What scrolled out of the page has no size left on the screen.
+	if pause, shown := h.screen.Find("Pause"); shown && pause.H > 0 {
+		t.Fatalf("the header stayed in place while its episodes scrolled: %+v in %+v", pause, page)
+	}
+	h.screen.Scroll(page.X+page.W/2, page.Y+page.H/2, 0, 100000)
+	h.screen.Frame()
+	last := h.w.items[len(h.w.items)-1].Title
+	if !h.screen.HasText(last) || h.screen.HasText("Manage podcast") {
+		t.Fatalf("the page does not scroll to its last episode: %q", h.screen.Texts())
+	}
+}
+
 func TestLongImportKeepsLandedAndPausedWorkInView(t *testing.T) {
 	t.Parallel()
 	h := importingDesktop(t)

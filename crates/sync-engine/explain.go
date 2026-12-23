@@ -8,12 +8,24 @@ import (
 	"net/http"
 )
 
-// Failures of storage and YouTube transfers keep their HTTP detail in their
-// text; these mark them so Explain can say which side failed.
-var (
-	errSourceDownload = errors.New("download source")
-	errStorageUpload  = errors.New("upload source part")
-)
+// errSourceDownload marks a failed YouTube transfer, whose text keeps its HTTP
+// detail, so Explain can say which side failed.
+var errSourceDownload = errors.New("download source")
+
+// storageError is storage's refusal of an upload. It is not an HTTPError: those
+// are the Listenbox API's answers, which can sign a person out or stop a sync.
+type storageError struct {
+	status int
+	answer string
+}
+
+func (e *storageError) Error() string { return "upload source part: " + e.answer }
+
+// temporary is whether storage may take the same upload a moment later.
+func (e *storageError) temporary() bool {
+	return e.status >= http.StatusInternalServerError ||
+		e.status == http.StatusRequestTimeout || e.status == http.StatusTooManyRequests
+}
 
 // Explain words a failure for the person who reads it: one sentence that says
 // what happened and what to do. The error itself, with its HTTP status, the
@@ -21,6 +33,7 @@ var (
 func Explain(err error) string {
 	var transfers *TransfersFailedError
 	var response *HTTPError
+	var storage *storageError
 	var network net.Error
 	switch {
 	case err == nil:
@@ -40,7 +53,7 @@ func Explain(err error) string {
 		return explainResponse(response)
 	case errors.Is(err, errSourceDownload):
 		return "YouTube stopped sending this video. Sync again later."
-	case errors.Is(err, errStorageUpload):
+	case errors.As(err, &storage):
 		return "The upload didn't go through. Sync again to resume it."
 	case errors.As(err, &network):
 		return "Couldn't connect. Check your internet connection and sync again."

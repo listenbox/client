@@ -109,6 +109,7 @@ func (c *Client) Catalog(ctx context.Context) (Catalog, error) {
 	if api.Credential == "" {
 		return catalog, ErrAuthentication
 	}
+	saved := c.savedShows(ctx)
 	var account p.APIKeyWhoami
 	group, groupCtx := errgroup.WithContext(ctx)
 	group.Go(func() error {
@@ -150,6 +151,7 @@ func (c *Client) Catalog(ctx context.Context) (Catalog, error) {
 	}
 	c.saveCatalog(ctx, catalog)
 	c.adoptShows(ctx, catalog.Shows)
+	c.discardLeftovers(ctx, saved, catalog.Shows)
 	return catalog, nil
 }
 

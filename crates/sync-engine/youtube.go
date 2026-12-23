@@ -332,15 +332,7 @@ func (e *Engine) importVideo(
 	language, id string,
 	transcribed, chaptered func(),
 ) (string, error) {
-	operation, err := journal.Operation(ctx, api.Config.APIOrigin, show, video.URL(), collection)
-	if err != nil {
-		return "", err
-	}
-	directory, err := journal.Directory(operation)
-	if err != nil {
-		return "", err
-	}
-	manifest, err := journal.Prepared(ctx, operation)
+	operation, directory, manifest, err := api.resumeImport(ctx, journal, show, video.URL(), collection)
 	if err != nil {
 		return "", err
 	}
@@ -378,8 +370,73 @@ func (e *Engine) importVideo(
 	return "", nil
 }
 
+// resumeImport is where an episode's import goes on from: its operation, its
+// folder and, once it is packaged, its package. When the package was deleted
+// from the disk, as cleaning tools do, the episode starts over: its unfinished
+// upload is cancelled, for Listenbox admits no other while that is open. Lost
+// downloads need nothing: each saved range is checked before it is used.
+func (api *API) resumeImport(
+	ctx context.Context,
+	journal *Database,
+	show, source, collection string,
+) (string, string, *p.CreateEpisodePackage, error) {
+	origin := api.Config.APIOrigin
+	for {
+		operation, err := journal.Operation(ctx, origin, show, source, collection)
+		if err != nil {
+			return "", "", nil, err
+		}
+		directory, err := journal.Directory(operation)
+		if err != nil {
+			return "", "", nil, err
+		}
+		manifest, err := journal.Prepared(ctx, operation)
+		if err != nil || manifest == nil || packageSaved(directory, manifest) {
+			return operation, directory, manifest, err
+		}
+		slog.Info("prepared episode is gone from the disk; starting over", "operation_id", operation)
+		session, err := journal.savedSession(ctx, operation)
+		if err != nil {
+			return "", "", nil, err
+		}
+		if session != "" {
+			if err := api.cancelPackage(ctx, session); err != nil {
+				return "", "", nil, err
+			}
+		}
+		if err := journal.Forget(ctx, origin, show, source); err != nil {
+			return "", "", nil, err
+		}
+	}
+}
+
+// packageSaved is whether every file a prepared package names is on the disk.
+func packageSaved(directory string, manifest *p.CreateEpisodePackage) bool {
+	return !slices.ContainsFunc(manifest.Objects, func(object p.PreparedMediaObject) bool {
+		info, err := os.Stat(filepath.Join(directory, filepath.FromSlash(object.Name)))
+		return err != nil || info.Size() != object.ByteLength
+	})
+}
+
+// cancelPackage releases an unfinished upload, so that another package can take
+// its place. One that is gone already is as good.
+func (api *API) cancelPackage(ctx context.Context, sessionID string) error {
+	err := api.JSON(ctx, "DELETE", "/s/episode-packages/"+sessionID, nil, nil)
+	if failure, ok := errors.AsType[*HTTPError](err); ok && failure.Status == http.StatusNotFound {
+		return nil
+	}
+	return err
+}
+
 // upload publishes the prepared package, then its transcript and chapters.
 func (t *videoImport) upload(ctx context.Context, manifest *p.CreateEpisodePackage) error {
+	// The package has all that is published: what it was made from only takes
+	// as much space again until the upload ends.
+	for _, name := range []string{packager.SourceVideoName, packager.SourceSmallerName, packager.SourceAudioName} {
+		if err := os.RemoveAll(filepath.Join(t.directory, name)); err != nil {
+			return err
+		}
+	}
 	segments, total, err := packageUploadPlan(t.directory, manifest)
 	if err != nil {
 		return err
@@ -1418,8 +1475,7 @@ func (api *API) completePackage(ctx context.Context, sessionID string) error {
 		// The API measured the package and refused it, and it would refuse it
 		// again: release its reservation so a package prepared afresh can
 		// take its place.
-		cancelErr := api.JSON(ctx, "DELETE", "/s/episode-packages/"+sessionID, nil, nil)
-		return errors.Join(errPackageRefused, err, cancelErr)
+		return errors.Join(errPackageRefused, err, api.cancelPackage(ctx, sessionID))
 	}
 	if err != nil {
 		return err

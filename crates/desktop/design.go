@@ -229,15 +229,17 @@ func (r typeRole) set(c *ui.Context, text ui.Element) ui.Element {
 
 // Component metrics.
 const (
-	controlHeight    = 28 // every control: buttons, fields, the team switcher
-	controlInset     = 12 // a button's sides
-	fieldInset       = 10 // a field's sides
-	iconButton       = 28 // a square, icon-only button
-	railInset        = 12 // inside the sidebar
-	railTop          = 16 // above the sidebar's first control, below the window controls
-	contentInset     = 32 // around the content pane
-	contentTop       = 16 // above the content, below the window controls
-	sectionGap       = 28 // between the header, the sync sentence and Episodes
+	controlHeight    = 28  // every control: buttons, fields, the team switcher
+	controlInset     = 12  // a button's sides
+	fieldInset       = 10  // a field's sides
+	iconButton       = 28  // a square, icon-only button
+	railInset        = 12  // inside the sidebar
+	railTop          = 16  // above the sidebar's first control, below the window controls
+	contentInset     = 32  // around the content pane
+	contentTop       = 16  // above the content, below the window controls
+	bandFade         = 0.4 // how far down that strip a page is hidden before it fades in
+	gradientDown     = 180 // a gradient's angle from top to bottom
+	sectionGap       = 28  // between the header, the sync sentence and Episodes
 	podcastRowPad    = 8
 	episodeRowPad    = 10
 	coverSmall       = 30

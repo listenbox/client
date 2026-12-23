@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	p "github.com/listenbox/client/crates/sync-engine/publicapi"
@@ -153,6 +154,36 @@ func (c *Client) adoptShows(ctx context.Context, shows []p.Show) {
 	}
 	if err != nil {
 		slog.Warn("move saved downloads to podcast IDs", "error", err)
+	}
+}
+
+// savedShows are the podcasts this computer keeps unfinished imports of.
+func (c *Client) savedShows(ctx context.Context) []string {
+	db, err := c.existingDatabase(ctx)
+	if err != nil || db == nil {
+		return nil
+	}
+	shows, err := db.savedShows(ctx, c.Config.APIOrigin)
+	if err != nil {
+		slog.Warn("read unfinished imports", "error", err)
+	}
+	return shows
+}
+
+// discardLeftovers deletes from the disk what no import needs. saved are the
+// podcasts that had unfinished imports before the library was asked for: one of
+// them that is not in it was deleted, stopped importing or belongs to another
+// account, while a podcast imported since then is not among them.
+func (c *Client) discardLeftovers(ctx context.Context, saved []string, library []p.Show) {
+	db, err := c.existingDatabase(ctx)
+	if err == nil && db != nil {
+		gone := slices.DeleteFunc(saved, func(id string) bool {
+			return slices.ContainsFunc(library, func(show p.Show) bool { return show.Id == id })
+		})
+		err = db.discardLeftovers(ctx, c.Config.APIOrigin, gone)
+	}
+	if err != nil {
+		slog.Warn("delete leftover import files", "error", err)
 	}
 }
 
