@@ -39,8 +39,8 @@ arguments.
 | `listenbox youtube sync [--show SLUG] [--watch]` | Sync all eligible YouTube shows across all teams, or one saved source. |
 | `listenbox shows delete --show SLUG --yes` | Delete a podcast. |
 | `listenbox episodes list --show SLUG [--limit N]` | List episode IDs across all pages. |
-| `listenbox episodes create --show SLUG --title TITLE --file FILE [--description TEXT] [--transcript TEXT \| --transcript-file FILE] [--publication MODE]` | Upload a recording as a draft or publish it when ready. |
-| `listenbox episodes update --episode ID [--title TITLE] [--description TEXT] [--transcript TEXT \| --transcript-file FILE]` | Update supplied episode fields; omitted metadata is preserved. |
+| `listenbox episodes create --show SLUG --title TITLE --file FILE [--description TEXT] [--transcript TEXT \| --transcript-file FILE] [--publication MODE] [--published-at DATE] [--guid GUID]` | Upload a recording as a draft or publish it when ready. |
+| `listenbox episodes update --episode ID [--title TITLE] [--description TEXT] [--transcript TEXT \| --transcript-file FILE] [--published-at DATE] [--guid GUID]` | Update supplied episode fields; omitted metadata is preserved. |
 | `listenbox episodes delete --episode ID --yes` | Delete an episode. |
 | `listenbox members list [--show SLUG]` | List members and pending invitations. |
 | `listenbox members invite --email EMAIL --role ROLE [--show SLUG]` | Invite a team or podcast member. |
@@ -64,8 +64,14 @@ arguments.
   for `--artwork`. Description whitespace is trimmed; `--description ""` clears it.
 - `MODE` is `draft` or `publish`. Uploads accept `.mp3`, `.m4a`, `.wav`,
   `.flac`, `.mp4`, `.m4v`, and `.mov`.
+- `--published-at` and `--guid` keep an episode from another host the same
+  episode in podcast apps, instead of a new one. `DATE` is when it first came
+  out: a past ISO 8601 date and time with its timezone, such as
+  `2019-03-05T10:00:00Z` or `2019-03-05T10:00:00-05:00`. `GUID` is the text of
+  the episode's `<guid>` in the old RSS feed; no other episode of the podcast may
+  have it. `episodes create` publishes the episode with both from the start.
 - `episodes update` requires at least one of `--title`, `--description`,
-  `--transcript`, or `--transcript-file`. Pass `--transcript ""` or
+  `--transcript`, `--transcript-file`, `--published-at`, or `--guid`. Pass `--transcript ""` or
   `--description ""` to clear that field. Transcripts may be plain text, WebVTT,
   or SRT and are published in the episode's RSS feed via `<podcast:transcript>`.
 - `ROLE` is `read` or `write`. Omit `--show` to manage team membership.

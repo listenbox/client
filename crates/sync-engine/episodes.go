@@ -22,6 +22,9 @@ type EpisodeCreate struct {
 	Description       *string
 	Transcript        *string
 	Publication       p.EpisodePublication
+	// PublishedAt and GUID are the episode's at the podcast's previous host.
+	PublishedAt *int64
+	GUID        *string
 }
 type episodeResume struct {
 	Version        int                            `json:"version"`
@@ -446,7 +449,11 @@ func (api *API) completeEpisodeSource(
 		ctx,
 		"POST",
 		"/s/episode-upload-sessions/"+record.SessionID+"/complete",
-		p.CompleteEpisodeUploadSession{Publication: args.Publication},
+		p.CompleteEpisodeUploadSession{
+			Publication: args.Publication,
+			PublishedAt: args.PublishedAt,
+			Guid:        args.GUID,
+		},
 		&episode,
 	); err != nil {
 		return err

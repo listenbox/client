@@ -1179,9 +1179,10 @@ paths:
   /s/episodes/{episode_id}:
     put:
       description: Atomically update the supplied episode fields, including its manual
-        transcript and chapters. Requires episode:update and current write
-        access. Omitted fields are preserved; an empty description, transcript
-        or chapter list clears it. Replaying a request is safe.
+        transcript and chapters, and the publication date and GUID it had at
+        another host. Requires episode:update and current write access. Omitted
+        fields are preserved; an empty description, transcript or chapter list
+        clears it. Replaying a request is safe.
       operationId: updateEpisode
       parameters:
         - name: episode_id
@@ -1212,6 +1213,8 @@ paths:
           description: Missing episode:update scope or write access.
         "404":
           description: Episode not found.
+        "409":
+          description: Another episode of the podcast has this GUID.
   /s/episodes/{episode_id}/deletions:
     post:
       operationId: createEpisodeDeletion
@@ -1783,7 +1786,10 @@ paths:
   /s/episode-upload-sessions/{upload_session_id}/complete:
     post:
       description: Completes multipart upload from authoritative object-store
-        ListParts state and starts durable processing.
+        ListParts state and starts durable processing. The episode is created
+        with the supplied publication date and GUID, so the feed never lists it
+        without them. A refused date or GUID leaves the upload as it was;
+        complete it again with another.
       operationId: completeEpisodeUploadSession
       parameters:
         - name: upload_session_id
@@ -1825,7 +1831,9 @@ paths:
         "404":
           description: Episode upload session was not found.
         "409":
-          description: Authoritative multipart parts are incomplete or invalid.
+          description: Authoritative multipart parts are incomplete or invalid, another
+            episode of the podcast has this GUID, or the upload already became
+            an episode with another date or GUID.
         "410":
           description: The resumable upload attempt expired.
   /s/episode-upload-sessions/{upload_session_id}/events:
@@ -3563,6 +3571,24 @@ components:
         are trimmed. An empty list clears them. Chapters set or cleared here
         stand. An episode whose chapters were never set takes the ones embedded
         in its uploaded media, and newer media replaces those.
+    OriginalPublicationDate:
+      minimum: 1
+      description: When the episode first came out, in UNIX epoch milliseconds, for
+        one published before at another host. It must be in the past. The feed
+        shows it as the episode's pubDate, in whole seconds; a draft is
+        published with it.
+      type: integer
+      format: int64
+    EpisodeGUID:
+      type: string
+      minLength: 1
+      maxLength: 2048
+      description: The episode's item GUID in the podcast's old feed at another host,
+        so podcast apps know the episode instead of listing it again as a new
+        one. At most 2,048 bytes; surrounding whitespace is trimmed. No other
+        episode of the podcast may have it. The feed marks it as not a
+        permalink.
+      pattern: ^[^\x00-\x1f\x7f-\x9f]*$
     UpdateEpisode:
       description: Provide at least one field. Omitted fields are preserved.
       type: object
@@ -3579,6 +3605,10 @@ components:
           $ref: "#/components/schemas/EpisodeTranscript"
         chapters:
           $ref: "#/components/schemas/EpisodeChapters"
+        published_at:
+          $ref: "#/components/schemas/OriginalPublicationDate"
+        guid:
+          $ref: "#/components/schemas/EpisodeGUID"
       additionalProperties: false
     EpisodeDeletionProgressEvent:
       type: object
@@ -4580,6 +4610,10 @@ components:
       properties:
         publication:
           $ref: "#/components/schemas/EpisodePublication"
+        published_at:
+          $ref: "#/components/schemas/OriginalPublicationDate"
+        guid:
+          $ref: "#/components/schemas/EpisodeGUID"
       required:
         - publication
       additionalProperties: false

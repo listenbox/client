@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"time"
+	"unicode"
 	"unicode/utf8"
 
 	engine "github.com/listenbox/client/crates/sync-engine"
@@ -19,7 +21,10 @@ const (
 	episodeFlag        = "episode"
 	transcriptFlagName = "transcript"
 	transcriptFileFlag = "transcript-file"
+	publishedAtFlag    = "published-at"
+	guidFlag           = "guid"
 	maxTranscriptBytes = 2_000_000
+	maxGUIDBytes       = 2048
 )
 
 func (app *application) episodeCommands() *cobra.Command {
@@ -43,6 +48,7 @@ func (app *application) episodeCommands() *cobra.Command {
 		create.Flags().String(name, "", name)
 	}
 	create.Flags().String("publication", "draft", "draft or publish")
+	addOriginFlags(create)
 	for _, name := range []string{showFlag, titleFlag, "file"} {
 		_ = create.MarkFlagRequired(name)
 	}
@@ -56,6 +62,7 @@ func (app *application) episodeCommands() *cobra.Command {
 	} {
 		update.Flags().String(name, "", name)
 	}
+	addOriginFlags(update)
 	_ = update.MarkFlagRequired(episodeFlag)
 	deleteCommand := &cobra.Command{
 		Use:  "delete",
@@ -109,6 +116,10 @@ func (app *application) createEpisode(c *cobra.Command, _ []string) error {
 		publication != p.EpisodePublicationPublish {
 		return fmt.Errorf("invalid --publication %q", publication)
 	}
+	publishedAt, guid, err := app.originFlags(c)
+	if err != nil {
+		return err
+	}
 	return app.api.CreateEpisode(
 		c.Context(),
 		engine.EpisodeCreate{
@@ -118,6 +129,8 @@ func (app *application) createEpisode(c *cobra.Command, _ []string) error {
 			Transcript:  transcript,
 			File:        flagString(c, "file"),
 			Publication: publication,
+			PublishedAt: publishedAt,
+			GUID:        guid,
 		},
 		os.Stdout,
 		os.Stderr,
@@ -141,12 +154,18 @@ func (app *application) updateEpisode(c *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
+	publishedAt, guid, err := app.originFlags(c)
+	if err != nil {
+		return err
+	}
 	body := p.UpdateEpisode{
 		Title:       title,
 		Description: optionalFlag(c, descriptionFlag),
 		Transcript:  transcript,
+		PublishedAt: publishedAt,
+		Guid:        guid,
 	}
-	if body.Title == nil && body.Description == nil && body.Transcript == nil {
+	if body == (p.UpdateEpisode{}) {
 		return errors.New("episodes update requires at least one metadata field")
 	}
 	if err := app.api.JSON(
@@ -160,6 +179,38 @@ func (app *application) updateEpisode(c *cobra.Command, _ []string) error {
 	}
 	fmt.Printf("Updated episode %q\n", episode)
 	return nil
+}
+
+// addOriginFlags adds what an episode keeps from the podcast's previous host.
+func addOriginFlags(c *cobra.Command) {
+	c.Flags().String(publishedAtFlag, "", "Original publication date with its timezone, such as 2019-03-05T10:00:00Z")
+	c.Flags().String(guidFlag, "", "Episode's GUID in the podcast's old RSS feed")
+}
+
+// originFlags checks both before a recording is uploaded for nothing.
+func (app *application) originFlags(c *cobra.Command) (*int64, *string, error) {
+	var publishedAt *int64
+	if value := optionalFlag(c, publishedAtFlag); value != nil {
+		date, err := time.Parse(time.RFC3339, *value)
+		if err != nil {
+			return nil, nil, fmt.Errorf(
+				"--%s %q must be a date and time with a timezone, such as 2019-03-05T10:00:00Z or 2019-03-05T10:00:00-05:00",
+				publishedAtFlag, *value,
+			)
+		}
+		if !date.Before(app.api.Clock.Now()) || date.UnixMilli() <= 0 {
+			return nil, nil, fmt.Errorf("--%s %q must be in the past, after 1970", publishedAtFlag, *value)
+		}
+		millis := date.UnixMilli()
+		publishedAt = &millis
+	}
+	guid := optionalFlag(c, guidFlag)
+	if guid != nil && (*guid == "" || len(*guid) > maxGUIDBytes || strings.ContainsFunc(*guid, unicode.IsControl)) {
+		return nil, nil, fmt.Errorf(
+			"--%s must be 1 to %d bytes without control characters", guidFlag, maxGUIDBytes,
+		)
+	}
+	return publishedAt, guid, nil
 }
 
 func transcriptFlag(c *cobra.Command) (*string, error) {
