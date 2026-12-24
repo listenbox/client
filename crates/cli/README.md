@@ -17,7 +17,15 @@ listenbox episodes create --show field-notes \
 ```
 
 Use `--publication publish` to publish once processing finishes. Draft is the
-default. Successful uploads print the episode title and its Listenbox link.
+default. Successful uploads print the episode title, whether it is a draft or
+published, and its Listenbox link.
+
+To publish a draft you have looked over, pass its ID, or repeat the
+`episodes create` command that uploaded it with `--publication publish`:
+
+```sh
+listenbox episodes publish --episode ep_0123456789abcdef
+```
 
 ## Command reference
 
@@ -41,6 +49,7 @@ arguments.
 | `listenbox episodes list --show SLUG [--limit N]` | List episode IDs across all pages. |
 | `listenbox episodes create --show SLUG --title TITLE --file FILE [--description TEXT] [--transcript TEXT \| --transcript-file FILE] [--publication MODE] [--published-at DATE] [--guid GUID]` | Upload a recording as a draft or publish it when ready. |
 | `listenbox episodes update --episode ID [--title TITLE] [--description TEXT] [--transcript TEXT \| --transcript-file FILE] [--published-at DATE] [--guid GUID]` | Update supplied episode fields; omitted metadata is preserved. |
+| `listenbox episodes publish --episode ID` | Publish a draft. |
 | `listenbox episodes delete --episode ID --yes` | Delete an episode. |
 | `listenbox members list [--show SLUG]` | List members and pending invitations. |
 | `listenbox members invite --email EMAIL --role ROLE [--show SLUG]` | Invite a team or podcast member. |
@@ -70,6 +79,12 @@ arguments.
   `2019-03-05T10:00:00Z` or `2019-03-05T10:00:00-05:00`. `GUID` is the text of
   the episode's `<guid>` in the old RSS feed; no other episode of the podcast may
   have it. `episodes create` publishes the episode with both from the start.
+- A published draft keeps its `--published-at` date and `--guid`; one without a
+  date gets the current one. `episodes publish` refuses a draft whose recording
+  is still processing or failed to process. Repeating `episodes create` with the
+  same file and podcast on the same computer finds the episode that file already
+  became, with the title and description it has; `--publication draft` never
+  takes a published episode back.
 - `episodes update` requires at least one of `--title`, `--description`,
   `--transcript`, `--transcript-file`, `--published-at`, or `--guid`. Pass `--transcript ""` or
   `--description ""` to clear that field. Transcripts may be plain text, WebVTT,

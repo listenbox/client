@@ -64,6 +64,14 @@ func (app *application) episodeCommands() *cobra.Command {
 	}
 	addOriginFlags(update)
 	_ = update.MarkFlagRequired(episodeFlag)
+	publish := &cobra.Command{
+		Use:   "publish",
+		Short: "Publish a draft",
+		Args:  cobra.NoArgs,
+		RunE:  app.publishEpisode,
+	}
+	publish.Flags().String(episodeFlag, "", "Episode ID")
+	_ = publish.MarkFlagRequired(episodeFlag)
 	deleteCommand := &cobra.Command{
 		Use:  "delete",
 		Args: cobra.NoArgs,
@@ -72,7 +80,7 @@ func (app *application) episodeCommands() *cobra.Command {
 	deleteCommand.Flags().String(episodeFlag, "", "Episode ID")
 	deleteCommand.Flags().Bool("yes", false, "Confirm deletion")
 	_ = deleteCommand.MarkFlagRequired(episodeFlag)
-	episodes.AddCommand(list, create, update, deleteCommand)
+	episodes.AddCommand(list, create, update, publish, deleteCommand)
 	return episodes
 }
 
@@ -178,6 +186,24 @@ func (app *application) updateEpisode(c *cobra.Command, _ []string) error {
 		return err
 	}
 	fmt.Printf("Updated episode %q\n", episode)
+	return nil
+}
+
+func (app *application) publishEpisode(c *cobra.Command, _ []string) error {
+	episode := flagString(c, episodeFlag)
+	if err := requireID(episode, "ep_"); err != nil {
+		return err
+	}
+	if err := app.api.JSON(
+		c.Context(),
+		"POST",
+		"/s/episodes/"+url.PathEscape(episode)+"/publication",
+		nil,
+		nil,
+	); err != nil {
+		return err
+	}
+	fmt.Printf("Published episode %q\n", episode)
 	return nil
 }
 

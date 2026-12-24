@@ -1215,6 +1215,39 @@ paths:
           description: Episode not found.
         "409":
           description: Another episode of the podcast has this GUID.
+  /s/episodes/{episode_id}/publication:
+    post:
+      description: Publish a draft whose media is ready. It keeps its publication date
+        and GUID; without a date it gets the current one. The podcast's YouTube
+        copy still waits for its approval in the dashboard. Replaying a request
+        is safe.
+      operationId: publishEpisode
+      parameters:
+        - name: episode_id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/EpisodeID"
+      security:
+        - ApiKeyAuth: []
+      responses:
+        "204":
+          description: Episode is published.
+        "400":
+          description: "400"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErr"
+        "401":
+          description: Missing or invalid token.
+        "403":
+          description: Missing episode:publish scope or write access.
+        "404":
+          description: Episode not found.
+        "409":
+          description: "The episode has no media yet: it is still processing, or
+            processing failed."
   /s/episodes/{episode_id}/deletions:
     post:
       operationId: createEpisodeDeletion
@@ -1789,7 +1822,8 @@ paths:
         ListParts state and starts durable processing. The episode is created
         with the supplied publication date and GUID, so the feed never lists it
         without them. A refused date or GUID leaves the upload as it was;
-        complete it again with another.
+        complete it again with another. Completing an upload that already became
+        a draft with publication publish publishes that draft.
       operationId: completeEpisodeUploadSession
       parameters:
         - name: upload_session_id
@@ -4738,6 +4772,8 @@ components:
           $ref: "#/components/schemas/ProcessingRunID"
         media_version_id:
           $ref: "#/components/schemas/MediaVersionID"
+        episode_status:
+          $ref: "#/components/schemas/EpisodeStatus"
         youtube_video_id:
           $ref: "#/components/schemas/NonEmptyString"
       required:

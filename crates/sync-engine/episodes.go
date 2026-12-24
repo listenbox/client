@@ -29,6 +29,7 @@ type EpisodeCreate struct {
 type episodeResume struct {
 	Version        int                            `json:"version"`
 	EpisodeID      string                         `json:"episode_id"`
+	EpisodeTitle   string                         `json:"episode_title"`
 	SessionID      string                         `json:"upload_session_id"`
 	TeamID         string                         `json:"team_id"`
 	ShowID         string                         `json:"show_id"`
@@ -114,7 +115,7 @@ func (api *API) CreateEpisode(
 	if err != nil {
 		return err
 	}
-	return api.waitForEpisode(ctx, args, resumePath, record, output, diagnostics)
+	return api.waitForEpisode(ctx, resumePath, record, output, diagnostics)
 }
 
 // sendEpisodeSource uploads whatever the record has not sent yet and hands the
@@ -305,7 +306,6 @@ func (api *API) signSourceParts(
 
 func (api *API) waitForEpisode(
 	ctx context.Context,
-	args EpisodeCreate,
 	resumePath string,
 	record episodeResume,
 	output, diagnostics io.Writer,
@@ -326,7 +326,7 @@ func (api *API) waitForEpisode(
 				return err
 			}
 		case "episode.processing.safe_handoff":
-			return finishEpisodeHandoff(args, resumePath, record, event, output)
+			return finishEpisodeHandoff(resumePath, record, event, output)
 		case "episode.processing.failed":
 			return fmt.Errorf(
 				"episode processing failed (%s): %s",
@@ -406,8 +406,9 @@ func episodeContentType(path string) (p.EpisodeUploadContentType, error) {
 	return contentType, nil
 }
 
+// finishEpisodeHandoff reports the episode as the server has it: its file may
+// have become an episode before, with another title or publication.
 func finishEpisodeHandoff(
-	args EpisodeCreate,
 	resumePath string,
 	record episodeResume,
 	event map[string]any,
@@ -418,14 +419,14 @@ func finishEpisodeHandoff(
 		return err
 	}
 	verb := "Created draft episode"
-	if args.Publication == p.EpisodePublicationPublish {
+	if event["episode_status"] == string(p.EpisodeStatusPublished) {
 		verb = "Published episode"
 	}
 	fmt.Fprintf(
 		output,
 		"%s %q\nOpen in Listenbox: %s\n",
 		verb,
-		args.Title,
+		record.EpisodeTitle,
 		record.ManagementURL,
 	)
 	if id, ok := event["youtube_video_id"].(string); ok && id != "" {
@@ -459,6 +460,7 @@ func (api *API) completeEpisodeSource(
 		return err
 	}
 	record.EpisodeID = episode.Id
+	record.EpisodeTitle = episode.Title
 	record.ShowID = episode.ShowId
 	if !ValidID(record.EpisodeID, "ep_") {
 		return errors.New("invalid episode management identifier")
