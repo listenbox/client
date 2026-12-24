@@ -216,8 +216,9 @@ func copyPackets(
 }
 func waitingMedia(err error) bool { return errors.Is(err, a.ErrEof) || errors.Is(err, a.ErrEagain) }
 
-// PrepareAudio writes audio.m4a from a media file's audio: copied when it is
-// AAC, else encoded. diagnostics, when not nil, gets one line on which.
+// PrepareAudio writes audio.m4a from a media file's audio: copied when podcast
+// apps take it as it is, else encoded. diagnostics, when not nil, gets one line
+// on which.
 func PrepareAudio(
 	ctx context.Context,
 	inputPath, outputPath string,
@@ -1788,6 +1789,15 @@ func measuredBandwidth(
 	return int64(math.Ceil(peak)), int64(math.Ceil(math.Min(average, peak)))
 }
 
+// copyableAudio is whether the API takes audio encoded like this in a package:
+// low-complexity AAC at 44.1 or 48 kHz. The smallest of YouTube's AAC is
+// high-efficiency, whatever its declared codec, or sampled at half that.
+func copyableAudio(parameters *a.CodecParameters) bool {
+	rate := parameters.SampleRate()
+	return parameters.CodecID() == a.CodecIDAac && parameters.Profile() == a.ProfileAacLow &&
+		(rate == 44100 || rate == audioSampleRate)
+}
+
 func writePreparedAudio(
 	ctx context.Context,
 	input *a.FormatContext,
@@ -1797,7 +1807,7 @@ func writePreparedAudio(
 	diagnostics io.Writer,
 ) error {
 	mode := "copy"
-	if source.CodecParameters().CodecID() != a.CodecIDAac {
+	if !copyableAudio(source.CodecParameters()) {
 		mode = "transcode"
 	}
 	if diagnostics != nil {

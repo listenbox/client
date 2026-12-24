@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"mime"
 	"net/http"
@@ -295,6 +296,10 @@ func (yt *YouTube) Media(ctx context.Context, id, collection string) (*Media, st
 	if reason != "" {
 		return nil, "", fmt.Errorf("YouTube playback failed for %s: %s", id, reason)
 	}
+	playback, client, err = yt.unwithheld(ctx, id, playback, client)
+	if err != nil {
+		return nil, "", err
+	}
 	streams, err := yt.selectStreams(
 		ctx,
 		id,
@@ -539,7 +544,10 @@ func smallerVideo(videos []youtubei.Format, selected youtubei.Format) *youtubei.
 }
 
 func isH264(format youtubei.Format) bool { return strings.Contains(format.MimeType, "avc1.") }
-func isAAC(format youtubei.Format) bool  { return strings.Contains(format.MimeType, "mp4a.40.") }
+
+// isAAC is whether a format's sound is low-complexity AAC, the only kind
+// published as it is. YouTube's smallest streams are high-efficiency AAC.
+func isAAC(format youtubei.Format) bool { return strings.Contains(format.MimeType, `mp4a.40.2"`) }
 
 func (yt *YouTube) stream(
 	ctx context.Context,
@@ -888,11 +896,49 @@ func (yt *YouTube) playbackInfo(
 	return playback, client, reason, nil
 }
 
+// unwithheld is the player response to download a video by. YouTube serves some
+// signed-in accounts only over its own streaming protocol: their player lists
+// every stream, and a URL for none but one small file. The other clients still
+// get them all. Playback itself is the answer when no other client does better.
+func (yt *YouTube) unwithheld(
+	ctx context.Context,
+	id string,
+	playback youtubei.VideoInfo,
+	client youtubei.Client,
+) (youtubei.VideoInfo, youtubei.Client, error) {
+	if !slices.ContainsFunc(playback.Formats, withheld) {
+		return playback, client, nil
+	}
+	for _, other := range playbackFallback(client) {
+		info, reason, err := yt.playerInfo(ctx, id, other)
+		if reason != "" || errors.Is(err, ErrSignInRequired) {
+			continue
+		}
+		if err != nil {
+			return playback, client, err
+		}
+		if slices.ContainsFunc(info.Formats, downloadable) && !slices.ContainsFunc(info.Formats, withheld) {
+			return info, other, nil
+		}
+	}
+	slog.Warn("YouTube withholds this video's best streams", "video", id)
+	return playback, client, nil
+}
+
+// withheld is whether YouTube lists a format without any way to download it.
+func withheld(format youtubei.Format) bool {
+	return len(format.DRMFamilies) == 0 && !format.IsTypeOTF &&
+		format.URL == "" && format.Cipher == "" && format.SignatureCipher == ""
+}
+
+func downloadable(format youtubei.Format) bool {
+	return len(format.DRMFamilies) == 0 && !format.IsTypeOTF && !withheld(format)
+}
+
 func usableFormats(formats []youtubei.Format) ([]youtubei.Format, error) {
 	usable := make([]youtubei.Format, 0, len(formats))
 	for _, format := range formats {
-		if len(format.DRMFamilies) == 0 && !format.IsTypeOTF &&
-			(format.URL != "" || format.Cipher != "" || format.SignatureCipher != "") {
+		if downloadable(format) {
 			usable = append(usable, format)
 		}
 	}
@@ -993,6 +1039,10 @@ func (s streamSelection) prefer(a, b youtubei.Format) bool {
 	if s.copyAudio(a) != s.copyAudio(b) {
 		return s.copyAudio(a)
 	}
+	// YouTube's one file with both picture and sound has the worse sound.
+	if a.HasAudio != b.HasAudio && s.audio != nil && isAAC(*s.audio) {
+		return b.HasAudio
+	}
 	if s.cost(a) != s.cost(b) {
 		return s.cost(a) < s.cost(b)
 	}
@@ -1025,13 +1075,20 @@ func resolvedMedia(
 		media.EstimatedSeconds = knownSeconds(*metadata.BasicInfo.Duration)
 		media.DurationSeconds = durationSeconds(*metadata.BasicInfo.Duration)
 	}
+	media.fallback = playbackFallback(client)
+	return media
+}
+
+// playbackFallback lists the clients to ask next, in order, for a video whose
+// streams YouTube refuses or withholds from client.
+func playbackFallback(client youtubei.Client) []youtubei.Client {
 	switch client {
 	case youtubei.EmbeddedWeb(), youtubei.CreatorWeb():
-		media.fallback = []youtubei.Client{youtubei.VisionOS(), youtubei.TV()}
+		return []youtubei.Client{youtubei.VisionOS(), youtubei.TV()}
 	case youtubei.VisionOS():
-		media.fallback = []youtubei.Client{youtubei.TV()}
+		return []youtubei.Client{youtubei.TV()}
 	}
-	return media
+	return nil
 }
 
 // admit refuses every request once YouTube took the session for a bot, and a
