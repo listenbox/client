@@ -42,8 +42,13 @@ func desktopNoError(t *testing.T, err error) {
 
 func desktopTest(t *testing.T, config s.Config, start bool) *desktopHarness {
 	t.Helper()
+	return desktopClientTest(t, s.NewClient(config), start)
+}
+
+func desktopClientTest(t *testing.T, client *s.Client, start bool) *desktopHarness {
+	t.Helper()
 	h := &desktopHarness{t: t, messages: make(chan func(), 4096)}
-	h.w = newWorkspace(s.NewClient(config), func(apply func()) { h.messages <- apply }, nil)
+	h.w = newWorkspace(client, func(apply func()) { h.messages <- apply }, nil)
 	if !start {
 		h.w.started = true
 		h.w.loaded = true

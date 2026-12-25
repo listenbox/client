@@ -65,7 +65,10 @@ const (
 	// of the upload would only fill the disk.
 	maximumSyncWorkers  = 26
 	maximumVideoWorkers = 8
-	deferredReason      = "YouTube is rate-limiting this computer; retrying on the next sync"
+	// transferAttempts is how often an episode whose transfer fails is tried,
+	// unless it lost its connection.
+	transferAttempts = 5
+	deferredReason   = "YouTube is rate-limiting this computer; retrying on the next sync"
 )
 
 func NewEngine(clock clockwork.Clock) *Engine {
@@ -643,7 +646,7 @@ func (r *syncRun) retryVideo(
 ) (string, error) {
 	var reason string
 	var transferErr error
-	for attempt := 1; attempt <= 5; attempt++ {
+	for attempt := 1; ; attempt++ {
 		r.engine.Downloads.beginAttempt(id, attempt)
 		reason, transferErr = r.engine.importVideo(
 			ctx,
@@ -670,7 +673,7 @@ func (r *syncRun) retryVideo(
 			cancel()
 			break
 		}
-		if ctx.Err() != nil || !retryable(transferErr) || attempt == 5 {
+		if ctx.Err() != nil || !transfersAgain(transferErr, attempt) {
 			break
 		}
 		slog.Info("transfer will retry", "item", id, "attempt", attempt, "error", Redact(transferErr.Error()))
@@ -685,12 +688,21 @@ func (r *syncRun) retryVideo(
 		select {
 		case <-ctx.Done():
 			transferErr = ctx.Err()
-		case <-r.engine.clock.After(time.Second << uint(attempt-1)):
+		case <-r.engine.clock.After(retryDelay(attempt)):
 			continue
 		}
 		break
 	}
 	return reason, transferErr
+}
+
+// transfersAgain is whether a transfer whose attempt, counted from 1, failed with err is tried again.
+func transfersAgain(err error, attempt int) bool {
+	attempts := transferAttempts
+	if ConnectionLost(err) {
+		attempts = outageAttempts
+	}
+	return retryable(err) && attempt < attempts
 }
 
 func (r *syncRun) reconcile(ctx context.Context, additions []Video, remote map[string]bool) error {

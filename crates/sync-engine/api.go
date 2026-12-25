@@ -366,7 +366,7 @@ func (api *API) send(client *http.Client, request *http.Request) (*http.Response
 	// #nosec G704 -- Client requests use explicitly configured API and provider endpoints.
 	response, err := client.Do(request)
 	owner.releaseAll()
-	api.logRequest(request, response, started)
+	api.logRequest(request, response, err, started)
 	if err != nil {
 		if urlError, ok := errors.AsType[*url.Error](err); ok {
 			return nil, fmt.Errorf("send HTTP request: %w", urlError.Err)
@@ -381,7 +381,7 @@ func isStatus(err error, status int) bool {
 	return errors.As(err, &failure) && failure.Status == status
 }
 
-func (api *API) logRequest(request *http.Request, response *http.Response, started time.Time) {
+func (api *API) logRequest(request *http.Request, response *http.Response, failure error, started time.Time) {
 	if strings.HasSuffix(request.URL.Hostname(), "googlevideo.com") {
 		return
 	}
@@ -412,19 +412,20 @@ func (api *API) logRequest(request *http.Request, response *http.Response, start
 			trace,
 		)
 	}
-	slog.Info(
-		"HTTP completed",
-		"method",
-		request.Method,
-		"host",
-		request.URL.Host,
-		"route",
-		route,
-		"status",
-		status,
-		"elapsed_ms",
-		time.Since(started).Milliseconds(),
-		"trace_id",
-		trace,
-	)
+	fields := []any{
+		"method", request.Method,
+		"host", request.URL.Host,
+		"route", route,
+		"status", status,
+		"elapsed_ms", time.Since(started).Milliseconds(),
+		"trace_id", trace,
+	}
+	// Without an answer the log says why. The request's URL stays out of it.
+	if urlError, ok := errors.AsType[*url.Error](failure); ok {
+		failure = urlError.Err
+	}
+	if failure != nil {
+		fields = append(fields, "error", Redact(failure.Error()))
+	}
+	slog.Info("HTTP completed", fields...)
 }

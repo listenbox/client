@@ -100,59 +100,15 @@ func (c *Client) Login(ctx context.Context, open func(string)) error {
 	return api.Login(ctx, p.AuthorizationClientDesktop, open)
 }
 
+// Catalog lists the account's teams and podcasts, waiting out an outage.
 func (c *Client) Catalog(ctx context.Context) (Catalog, error) {
 	var catalog Catalog
-	api, err := c.API(ctx)
-	if err != nil {
-		return catalog, err
-	}
-	if api.Credential == "" {
-		return catalog, ErrAuthentication
-	}
-	saved := c.savedShows(ctx)
-	var account p.APIKeyWhoami
-	group, groupCtx := errgroup.WithContext(ctx)
-	group.Go(func() error {
-		return api.JSON(
-			groupCtx,
-			"GET",
-			"/s/teams?writable_only=true&include_plan_family=true",
-			nil,
-			&catalog.Teams,
-		)
+	err := outlastOutage(ctx, c.Engine.clock, func() error {
+		var err error
+		catalog, err = c.catalog(ctx)
+		return err
 	})
-	group.Go(func() error {
-		// An imported show that now publishes to YouTube stays visible with its
-		// direction explained instead of vanishing.
-		var shows []p.Show
-		if err := api.JSON(groupCtx, "GET", "/s/shows", nil, &shows); err != nil {
-			return err
-		}
-		c.Engine.slugs.learn(shows...)
-		for _, show := range shows {
-			// Connecting a destination links the show too: a publishing show
-			// belongs here only if a desktop app has imported it before.
-			if show.Youtube.Url != nil &&
-				(!PublishesToYouTube(show) || show.Youtube.LastCheckedAt != nil) {
-				catalog.Shows = append(catalog.Shows, show)
-			}
-		}
-		return nil
-	})
-	group.Go(func() error { return api.JSON(groupCtx, "GET", "/s/whoami", nil, &account) })
-	if err := group.Wait(); err != nil {
-		return catalog, err
-	}
-	catalog.Email = account.Email
-	for _, team := range catalog.Teams {
-		if catalog.ImportTeam == "" || team.Id == account.TeamId {
-			catalog.ImportTeam = team.Id
-		}
-	}
-	c.saveCatalog(ctx, catalog)
-	c.adoptShows(ctx, catalog.Shows)
-	c.discardLeftovers(ctx, saved, catalog.Shows)
-	return catalog, nil
+	return catalog, err
 }
 
 // PublishesToYouTube reports that the show's content flows from Listenbox to
@@ -161,17 +117,19 @@ func PublishesToYouTube(show p.Show) bool {
 	return show.Youtube.DestinationStatus == p.YouTubeDestinationStatusActive
 }
 
-// Episodes lists the episodes of the podcast with this ID.
+// Episodes lists the episodes of the podcast with this ID, waiting out an outage.
 func (c *Client) Episodes(ctx context.Context, show string) ([]p.EpisodeListItem, error) {
 	api, err := c.API(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var episodes []p.EpisodeListItem
-	err = api.forShow(ctx, show, func(slug string) error {
-		var listErr error
-		episodes, listErr = api.Episodes(ctx, slug, maximumEpisodePageSize)
-		return listErr
+	err = outlastOutage(ctx, c.Engine.clock, func() error {
+		return api.forShow(ctx, show, func(slug string) error {
+			var listErr error
+			episodes, listErr = api.Episodes(ctx, slug, maximumEpisodePageSize)
+			return listErr
+		})
 	})
 	if err == nil {
 		c.saveEpisodes(ctx, show, episodes)
@@ -251,13 +209,19 @@ func (c *Client) SourceVideos(ctx context.Context, show p.Show) (int, error) {
 	return c.Engine.SourceVideos(ctx, api, show)
 }
 
-// Sync syncs the podcast with this ID with its YouTube source.
+// Sync syncs the podcast with this ID with its YouTube source, waiting out an outage.
 func (c *Client) Sync(ctx context.Context, show string) (Report, error) {
 	api, err := c.API(ctx)
 	if err != nil {
 		return Report{}, err
 	}
-	return c.Engine.Once(ctx, api, show)
+	var report Report
+	err = outlastOutage(ctx, c.Engine.clock, func() error {
+		var err error
+		report, err = c.Engine.Once(ctx, api, show)
+		return err
+	})
+	return report, err
 }
 
 func (c *Client) SyncYouTube(
@@ -293,6 +257,61 @@ func (c *Client) SyncYouTube(
 			return nil
 		}
 	}
+}
+
+func (c *Client) catalog(ctx context.Context) (Catalog, error) {
+	var catalog Catalog
+	api, err := c.API(ctx)
+	if err != nil {
+		return catalog, err
+	}
+	if api.Credential == "" {
+		return catalog, ErrAuthentication
+	}
+	saved := c.savedShows(ctx)
+	var account p.APIKeyWhoami
+	group, groupCtx := errgroup.WithContext(ctx)
+	group.Go(func() error {
+		return api.JSON(
+			groupCtx,
+			"GET",
+			"/s/teams?writable_only=true&include_plan_family=true",
+			nil,
+			&catalog.Teams,
+		)
+	})
+	group.Go(func() error {
+		// An imported show that now publishes to YouTube stays visible with its
+		// direction explained instead of vanishing.
+		var shows []p.Show
+		if err := api.JSON(groupCtx, "GET", "/s/shows", nil, &shows); err != nil {
+			return err
+		}
+		c.Engine.slugs.learn(shows...)
+		for _, show := range shows {
+			// Connecting a destination links the show too: a publishing show
+			// belongs here only if a desktop app has imported it before.
+			if show.Youtube.Url != nil &&
+				(!PublishesToYouTube(show) || show.Youtube.LastCheckedAt != nil) {
+				catalog.Shows = append(catalog.Shows, show)
+			}
+		}
+		return nil
+	})
+	group.Go(func() error { return api.JSON(groupCtx, "GET", "/s/whoami", nil, &account) })
+	if err := group.Wait(); err != nil {
+		return catalog, err
+	}
+	catalog.Email = account.Email
+	for _, team := range catalog.Teams {
+		if catalog.ImportTeam == "" || team.Id == account.TeamId {
+			catalog.ImportTeam = team.Id
+		}
+	}
+	c.saveCatalog(ctx, catalog)
+	c.adoptShows(ctx, catalog.Shows)
+	c.discardLeftovers(ctx, saved, catalog.Shows)
+	return catalog, nil
 }
 
 func (c *Client) syncYouTubeShows(

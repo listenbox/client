@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -13,16 +14,45 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/jonboulle/clockwork"
 	s "github.com/listenbox/client/crates/sync-engine"
 	p "github.com/listenbox/client/crates/sync-engine/publicapi"
 )
 
 // fakeListenbox serves the library endpoints for shows, each with one episode
 // titled after the show. While blocked, or for a sync inventory, it holds the
-// request open until the client gives up.
+// request open until the client gives up. It cuts the connection of requests
+// whose path ends as unreachable says, and once stopped it answers a sync
+// inventory that the podcast's sync is over.
 type fakeListenbox struct {
-	config  s.Config
-	blocked atomic.Bool
+	config           s.Config
+	blocked, stopped atomic.Bool
+	unreachable      atomic.Pointer[string]
+	cut              atomic.Int32
+}
+
+// cutOff makes requests whose path ends in suffix lose their connection; none
+// do when suffix is empty.
+func (fake *fakeListenbox) cutOff(suffix string) {
+	if suffix == "" {
+		fake.unreachable.Store(nil)
+		return
+	}
+	fake.unreachable.Store(&suffix)
+}
+
+// interrupts cuts the connection of a request for path, or ends the podcast's
+// sync, when the test asked for it.
+func (fake *fakeListenbox) interrupts(writer http.ResponseWriter, path string) bool {
+	if suffix := fake.unreachable.Load(); suffix != nil && strings.HasSuffix(path, *suffix) {
+		fake.cut.Add(1)
+		panic(http.ErrAbortHandler)
+	}
+	if !fake.stopped.Load() || !strings.HasSuffix(path, "/sync") {
+		return false
+	}
+	writer.WriteHeader(http.StatusLocked)
+	return true
 }
 
 func newFakeListenbox(t *testing.T, shows []p.Show) *fakeListenbox {
@@ -37,6 +67,9 @@ func newFakeListenbox(t *testing.T, shows []p.Show) *fakeListenbox {
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		path := request.URL.Path
+		if fake.interrupts(writer, path) {
+			return
+		}
 		if fake.blocked.Load() || strings.HasSuffix(path, "/sync") {
 			<-request.Context().Done()
 			return
@@ -119,6 +152,69 @@ func TestRestartRendersCachedPodcastsWhileListenboxIsChecked(t *testing.T) {
 		!second.screen.HasText(checkedLabel(*synced)) || second.screen.HasText("Not yet") ||
 		!second.screen.HasText("Checking Listenbox…") || second.hasTextPrefix("Not synced") {
 		t.Fatalf("switching podcasts did not render the cache while checking: %q", second.screen.Texts())
+	}
+}
+
+// outageDesktop is a launched desktop whose clock the test owns. Two waits are
+// always on it: the progress sampler's and the hourly scan's.
+func outageDesktop(t *testing.T, listenbox *fakeListenbox) (*desktopHarness, *clockwork.FakeClock, func()) {
+	t.Helper()
+	clock := clockwork.NewFakeClockAt(time.Now())
+	h := desktopClientTest(t, s.NewClientWithClock(listenbox.config, clock), true)
+	// lost returns once work that lost its connection waits to try again.
+	lost := func() {
+		t.Helper()
+		guard, stop := context.WithTimeout(t.Context(), stageGuard)
+		defer stop()
+		if err := clock.BlockUntilContext(guard, 3); err != nil {
+			t.Fatalf("nothing waits for the connection after %d lost: error=%q failures=%v",
+				listenbox.cut.Load(), h.w.errorText, h.w.failures)
+		}
+	}
+	return h, clock, lost
+}
+
+func TestSyncWaitsOutALostConnection(t *testing.T) {
+	t.Parallel()
+	stale := time.Now().Add(-2 * time.Hour)
+	listenbox := newFakeListenbox(t, []p.Show{syncedShow("podcast-a", &stale)})
+	listenbox.cutOff("/sync")
+	listenbox.stopped.Store(true)
+	h, clock, lost := outageDesktop(t, listenbox)
+	h.wait(func() bool { return h.w.jobs["shw_podcast-a"] != nil })
+	lost()
+	clock.Advance(time.Second)
+	lost()
+	listenbox.cutOff("")
+	clock.Advance(2 * time.Second)
+	h.wait(func() bool { return len(h.w.jobs) == 0 && !h.w.loading })
+	if listenbox.cut.Load() < 2 || len(h.w.failures) != 0 || h.w.errorText != "" || h.screen.HasText("Couldn't sync") {
+		t.Fatalf("a connection back within seconds failed the sync: lost=%d failures=%v texts=%q",
+			listenbox.cut.Load(), h.w.failures, h.screen.Texts())
+	}
+}
+
+func TestLibraryTellsOfALongOutageOnlyUntilItEnds(t *testing.T) {
+	t.Parallel()
+	recent := time.Now().Add(-5 * time.Minute)
+	listenbox := newFakeListenbox(t, []p.Show{syncedShow("podcast-a", &recent)})
+	listenbox.cutOff("/s/shows")
+	h, clock, lost := outageDesktop(t, listenbox)
+	h.wait(func() bool { return h.w.loading })
+	for after := time.Second; after <= 64*time.Second; after *= 2 {
+		if h.w.errorText != "" {
+			t.Fatalf("an outage was told before it was waited out: %q", h.w.errorText)
+		}
+		lost()
+		clock.Advance(after)
+	}
+	offline := "Couldn't connect. Check your internet connection and sync again."
+	h.wait(func() bool { return h.w.errorText == offline })
+	listenbox.cutOff("")
+	h.w.refreshCatalog(nil)
+	h.wait(func() bool { return len(h.w.catalog.Shows) == 1 && !h.w.loading })
+	if h.w.errorText != "" || h.screen.HasText(offline) {
+		t.Fatalf("the outage is still told after Listenbox answered: %q", h.screen.Texts())
 	}
 }
 

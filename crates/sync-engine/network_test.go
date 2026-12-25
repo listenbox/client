@@ -22,7 +22,12 @@ import (
 
 var fixtureInvocation bool
 
-const dnsFailureScenario = "dns"
+const (
+	dnsFailureScenario = "dns"
+	// outageScenario refuses every connection from the episode's transfer on,
+	// for as long as a sync waits an outage out.
+	outageScenario = "outage"
+)
 
 func TestMain(m *testing.M) {
 	aliases := map[string]string{
@@ -450,7 +455,7 @@ func TestLiveUploadIdleTimeout(t *testing.T) {
 	}
 }
 
-//nolint:cyclop,funlen,gocognit,gocyclo // Verify interruption, saved outcome and explicit recovery together.
+//nolint:cyclop,funlen,gocognit,gocyclo,maintidx // Verify interruption, saved outcome and explicit recovery together.
 func TestLiveNetworkRecovery(t *testing.T) {
 	t.Parallel()
 	config := liveConfig(t)
@@ -479,6 +484,10 @@ func TestLiveNetworkRecovery(t *testing.T) {
 		host, _, _ := net.SplitHostPort(target)
 		if host == "sync.test.invalid" {
 			call := calls.Add(1)
+			if settings.Mode == outageScenario && call >= 2 && call <= outageAttempts {
+				// Nothing answers: the dial times out, as on a dead VPN.
+				return (&net.Dialer{Timeout: time.Nanosecond}).DialContext(ctx, network, address)
+			}
 			if settings.Mode == dnsFailureScenario && call == 2 {
 				return nil, &net.DNSError{
 					Err:        "test-owned resolver refusal",
@@ -501,7 +510,13 @@ func TestLiveNetworkRecovery(t *testing.T) {
 	api, err = NewAPIWithClients(config, httpClient, api.UploadHTTP)
 	requireNoError(t, err)
 	api.slugs = known
+	var clock *clockwork.FakeClock
 	engine := NewEngine(nil)
+	if settings.Mode == outageScenario {
+		requireNoError(t, engine.Close())
+		clock = clockwork.NewFakeClock()
+		engine = NewEngine(clock)
+	}
 	defer engine.Close()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -509,6 +524,7 @@ func TestLiveNetworkRecovery(t *testing.T) {
 	var report Report
 	go func() { var err error; report, err = engine.Once(ctx, api, show); done <- err }()
 	stopped := false
+	waited := 0
 	var result error
 	guard := time.NewTimer(4 * time.Second)
 	defer guard.Stop()
@@ -516,6 +532,15 @@ work:
 	for {
 		changed := engine.Downloads.Changes()
 		for _, item := range engine.Downloads.Snapshot() {
+			if clock != nil {
+				if item.Phase == Retrying() && item.Attempt > waited {
+					// The progress sampler's wait and the transfer's.
+					requireNoError(t, clock.BlockUntilContext(ctx, 2))
+					waited = item.Attempt
+					clock.Advance(retryDelay(waited))
+				}
+				continue
+			}
 			if item.Phase == Retrying() && !stopped {
 				t.Logf("network recovery %s observed transport failure: %s", settings.Mode, item.Error)
 				if item.Attempt != 1 || item.Error == "" {
@@ -561,6 +586,12 @@ work:
 			items[0].Attempt != 1 ||
 			saved[0].Phase != Complete() {
 			t.Fatalf("resume: report=%+v live=%+v saved=%+v", report, items, saved)
+		}
+	case outageScenario:
+		requireNoError(t, result)
+		if waited != outageAttempts-1 || report.Added != 1 || items[0].Phase != Complete() ||
+			items[0].Attempt != outageAttempts || saved[0].Phase != Complete() {
+			t.Fatalf("outage: waited=%d report=%+v live=%+v saved=%+v", waited, report, items, saved)
 		}
 	case "published":
 		requireNoError(t, result)

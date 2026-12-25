@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
 )
 
@@ -34,7 +33,6 @@ func Explain(err error) string {
 	var transfers *TransfersFailedError
 	var response *HTTPError
 	var storage *storageError
-	var network net.Error
 	switch {
 	case err == nil:
 		return ""
@@ -42,7 +40,7 @@ func Explain(err error) string {
 		return errPackageRefused.Error()
 	case errors.Is(err, context.Canceled):
 		return "Stopped before it finished."
-	case errors.Is(err, ErrUploadStalled), errors.Is(err, context.DeadlineExceeded):
+	case errors.Is(err, ErrUploadStalled):
 		return "The transfer stalled. Sync again to pick up where it stopped."
 	case errors.As(err, &transfers):
 		if len(transfers.failures) == 1 {
@@ -55,7 +53,7 @@ func Explain(err error) string {
 		return "YouTube stopped sending this video. Sync again later."
 	case errors.As(err, &storage):
 		return "The upload didn't go through. Sync again to resume it."
-	case errors.As(err, &network):
+	case ConnectionLost(err):
 		return "Couldn't connect. Check your internet connection and sync again."
 	default:
 		return Redact(err.Error())

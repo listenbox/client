@@ -69,9 +69,12 @@ type Workspace struct {
 	artworkGeneration uint64
 	// ready is how many videos each unpaid podcast's YouTube source holds
 	// for its first import, by show ID: -1 while listing or when it failed.
-	ready                                   map[string]int
-	errorText, upgradeURL                   string
-	signInRequired                          bool
+	ready                 map[string]int
+	errorText, upgradeURL string
+	signInRequired        bool
+	// unreachable is errorText telling that Listenbox could not be reached,
+	// which is over once it answers.
+	unreachable                             bool
 	importOpen, creating                    bool
 	importSource, importTeam                string
 	importKind                              p.ShowSourceKind
@@ -231,6 +234,7 @@ func (w *Workspace) showError(err error, team string) {
 		return
 	}
 	w.reporter.shown(err)
+	w.unreachable = false
 	if errors.Is(err, s.ErrAuthentication) {
 		w.authorized, w.signingIn = false, false
 		w.errorText = "Your session has expired. Sign in to continue."
@@ -321,7 +325,11 @@ func (w *Workspace) refreshCatalog(sync func()) {
 			w.loading = false
 			if err != nil {
 				w.showError(err, "")
+				w.unreachable = s.ConnectionLost(err)
 				return
+			}
+			if w.unreachable {
+				w.errorText, w.unreachable = "", false
 			}
 			w.catalogLive = true
 			w.applyCatalog(catalog)
@@ -558,6 +566,7 @@ func (w *Workspace) loadEpisodes() {
 			w.checking = false
 			if err != nil {
 				w.showError(err, "")
+				w.unreachable = s.ConnectionLost(err)
 				return
 			}
 			w.episodes, w.episodesLive = episodes, true
