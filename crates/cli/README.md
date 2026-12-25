@@ -48,7 +48,7 @@ arguments.
 | `listenbox shows delete --show SLUG --yes` | Delete a podcast. |
 | `listenbox episodes list --show SLUG [--limit N]` | List episode IDs across all pages. |
 | `listenbox episodes create --show SLUG --title TITLE --file FILE [--description TEXT] [--transcript TEXT \| --transcript-file FILE] [--publication MODE] [--published-at DATE] [--guid GUID]` | Upload a recording as a draft or publish it when ready. |
-| `listenbox episodes update --episode ID [--title TITLE] [--description TEXT] [--transcript TEXT \| --transcript-file FILE] [--published-at DATE] [--guid GUID]` | Update supplied episode fields; omitted metadata is preserved. |
+| `listenbox episodes update --episode ID [--file FILE] [--title TITLE] [--description TEXT] [--transcript TEXT \| --transcript-file FILE] [--published-at DATE] [--guid GUID]` | Replace the recording or update supplied episode fields; the rest is preserved. |
 | `listenbox episodes publish --episode ID` | Publish a draft. |
 | `listenbox episodes delete --episode ID --yes` | Delete an episode. |
 | `listenbox members list [--show SLUG]` | List members and pending invitations. |
@@ -85,10 +85,13 @@ arguments.
   same file and podcast on the same computer finds the episode that file already
   became, with the title and description it has; `--publication draft` never
   takes a published episode back.
-- `episodes update` requires at least one of `--title`, `--description`,
+- `episodes update` requires at least one of `--file`, `--title`, `--description`,
   `--transcript`, `--transcript-file`, `--published-at`, or `--guid`. Pass `--transcript ""` or
   `--description ""` to clear that field. Transcripts may be plain text, WebVTT,
   or SRT and are published in the episode's RSS feed via `<podcast:transcript>`.
+- `episodes update --file` replaces the recording. The episode stays the same one
+  in podcast apps and plays its old recording until the new one is processed. An
+  episode with video takes only another video.
 - `ROLE` is `read` or `write`. Omit `--show` to manage team membership.
 - `--limit` controls the episode page size (1–500, default 100), not the total
   number of results.

@@ -1248,6 +1248,61 @@ paths:
         "409":
           description: "The episode has no media yet: it is still processing, or
             processing failed."
+  /s/episodes/{episode_id}/recording:
+    post:
+      description: Idempotently admits a resumable source upload that replaces the
+        episode's recording. Send its parts and complete it through
+        /episode-upload-sessions, with publication draft to leave the episode
+        published or unpublished as it is. The episode keeps its ID, GUID,
+        dates, title, description and transcript, and plays its old recording
+        until the new one is processed; the old file is then deleted. An episode
+        with video takes only another video. Requires episode:create and
+        episode:update.
+      operationId: replaceEpisodeRecording
+      parameters:
+        - name: episode_id
+          in: path
+          required: true
+          schema:
+            $ref: "#/components/schemas/EpisodeID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReplaceEpisodeRecording"
+      security:
+        - ApiKeyAuth: []
+      responses:
+        "200":
+          description: "200"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EpisodeUploadSession"
+        "201":
+          description: "201"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EpisodeUploadSession"
+        "400":
+          description: "400"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ValidationErr"
+        "401":
+          description: Missing or invalid token.
+        "403":
+          description: Missing episode:create or episode:update scope, or write access.
+        "404":
+          description: Episode not found.
+        "409":
+          description: The same file is already being uploaded to the podcast for another
+            episode.
+        "410":
+          description: The resumable upload attempt expired.
   /s/episodes/{episode_id}/deletions:
     post:
       operationId: createEpisodeDeletion
@@ -3644,6 +3699,147 @@ components:
         guid:
           $ref: "#/components/schemas/EpisodeGUID"
       additionalProperties: false
+    EpisodeUploadContentType:
+      type: string
+      enum:
+        - audio/mpeg
+        - audio/mp4
+        - audio/wav
+        - audio/flac
+        - video/mp4
+        - video/quicktime
+    SHA256Hex:
+      type: string
+      pattern: ^[a-f0-9]{64}$
+    ReplaceEpisodeRecording:
+      type: object
+      properties:
+        file_name:
+          $ref: "#/components/schemas/NonEmptyString"
+        content_type:
+          $ref: "#/components/schemas/EpisodeUploadContentType"
+        byte_length:
+          minimum: 1
+          type: integer
+          format: int64
+        source_sha256:
+          $ref: "#/components/schemas/SHA256Hex"
+      required:
+        - file_name
+        - content_type
+        - byte_length
+        - source_sha256
+      additionalProperties: false
+    UploadSessionID:
+      type: string
+      description: Opaque resumable episode upload session identifier.
+      pattern: ^upl_[a-f0-9]{16}$
+    R2ObjectKey:
+      type: string
+      description: Stable object key in Listenbox-owned R2 storage. New keys begin
+        with team_id/show_id/; stored legacy keys remain valid.
+      minLength: 1
+    EpisodeUploadSessionPhase:
+      type: string
+      enum:
+        - created
+        - uploading
+        - processing
+        - completed
+        - failed
+        - expired
+    MediaUploadPartNumber:
+      minimum: 1
+      maximum: 10000
+      type: integer
+      format: uint32
+    CompletedEpisodeUploadPart:
+      type: object
+      properties:
+        part_number:
+          $ref: "#/components/schemas/MediaUploadPartNumber"
+        etag:
+          $ref: "#/components/schemas/NonEmptyString"
+        size:
+          minimum: 1
+          type: integer
+          format: int64
+      required:
+        - part_number
+        - etag
+        - size
+      additionalProperties: false
+    EpisodeUploadSession:
+      type: object
+      properties:
+        upload_session_id:
+          $ref: "#/components/schemas/UploadSessionID"
+        team_id:
+          $ref: "#/components/schemas/TeamID"
+        show_id:
+          $ref: "#/components/schemas/ShowID"
+        episode_id:
+          $ref: "#/components/schemas/EpisodeID"
+        title:
+          $ref: "#/components/schemas/NonEmptyString"
+        description:
+          type: string
+        transcript:
+          $ref: "#/components/schemas/EpisodeTranscript"
+        thumbnail_url:
+          type: string
+          format: uri
+          pattern: ^https?://\S+$
+        file_name:
+          $ref: "#/components/schemas/NonEmptyString"
+        content_type:
+          $ref: "#/components/schemas/EpisodeUploadContentType"
+        byte_length:
+          minimum: 1
+          type: integer
+          format: int64
+        source_sha256:
+          $ref: "#/components/schemas/SHA256Hex"
+        source_duration_seconds:
+          minimum: 1
+          type: integer
+          format: int64
+        object_key:
+          $ref: "#/components/schemas/R2ObjectKey"
+        part_size:
+          minimum: 1
+          type: integer
+          format: int64
+        max_parallelism:
+          minimum: 1
+          type: integer
+          format: uint32
+        expires_at:
+          $ref: "#/components/schemas/UnixMillis"
+        phase:
+          $ref: "#/components/schemas/EpisodeUploadSessionPhase"
+        completed_parts:
+          type: array
+          items:
+            $ref: "#/components/schemas/CompletedEpisodeUploadPart"
+        processing:
+          $ref: "#/components/schemas/EpisodeProcessingSnapshot"
+      required:
+        - upload_session_id
+        - team_id
+        - show_id
+        - title
+        - file_name
+        - content_type
+        - byte_length
+        - source_sha256
+        - object_key
+        - part_size
+        - max_parallelism
+        - expires_at
+        - phase
+        - completed_parts
+      additionalProperties: false
     EpisodeDeletionProgressEvent:
       type: object
       properties:
@@ -4221,15 +4417,6 @@ components:
         - published_at
         - objects
       additionalProperties: false
-    UploadSessionID:
-      type: string
-      description: Opaque resumable episode upload session identifier.
-      pattern: ^upl_[a-f0-9]{16}$
-    MediaUploadPartNumber:
-      minimum: 1
-      maximum: 10000
-      type: integer
-      format: uint32
     PresignedEpisodeUploadPart:
       type: object
       properties:
@@ -4474,18 +4661,6 @@ components:
         - upload_session_id
         - segments
       additionalProperties: false
-    EpisodeUploadContentType:
-      type: string
-      enum:
-        - audio/mpeg
-        - audio/mp4
-        - audio/wav
-        - audio/flac
-        - video/mp4
-        - video/quicktime
-    SHA256Hex:
-      type: string
-      pattern: ^[a-f0-9]{64}$
     CreateEpisodeUploadSession:
       type: object
       properties:
@@ -4518,107 +4693,6 @@ components:
         - content_type
         - byte_length
         - source_sha256
-      additionalProperties: false
-    R2ObjectKey:
-      type: string
-      description: Stable object key in Listenbox-owned R2 storage. New keys begin
-        with team_id/show_id/; stored legacy keys remain valid.
-      minLength: 1
-    EpisodeUploadSessionPhase:
-      type: string
-      enum:
-        - created
-        - uploading
-        - processing
-        - completed
-        - failed
-        - expired
-    CompletedEpisodeUploadPart:
-      type: object
-      properties:
-        part_number:
-          $ref: "#/components/schemas/MediaUploadPartNumber"
-        etag:
-          $ref: "#/components/schemas/NonEmptyString"
-        size:
-          minimum: 1
-          type: integer
-          format: int64
-      required:
-        - part_number
-        - etag
-        - size
-      additionalProperties: false
-    EpisodeUploadSession:
-      type: object
-      properties:
-        upload_session_id:
-          $ref: "#/components/schemas/UploadSessionID"
-        team_id:
-          $ref: "#/components/schemas/TeamID"
-        show_id:
-          $ref: "#/components/schemas/ShowID"
-        episode_id:
-          $ref: "#/components/schemas/EpisodeID"
-        title:
-          $ref: "#/components/schemas/NonEmptyString"
-        description:
-          type: string
-        transcript:
-          $ref: "#/components/schemas/EpisodeTranscript"
-        thumbnail_url:
-          type: string
-          format: uri
-          pattern: ^https?://\S+$
-        file_name:
-          $ref: "#/components/schemas/NonEmptyString"
-        content_type:
-          $ref: "#/components/schemas/EpisodeUploadContentType"
-        byte_length:
-          minimum: 1
-          type: integer
-          format: int64
-        source_sha256:
-          $ref: "#/components/schemas/SHA256Hex"
-        source_duration_seconds:
-          minimum: 1
-          type: integer
-          format: int64
-        object_key:
-          $ref: "#/components/schemas/R2ObjectKey"
-        part_size:
-          minimum: 1
-          type: integer
-          format: int64
-        max_parallelism:
-          minimum: 1
-          type: integer
-          format: uint32
-        expires_at:
-          $ref: "#/components/schemas/UnixMillis"
-        phase:
-          $ref: "#/components/schemas/EpisodeUploadSessionPhase"
-        completed_parts:
-          type: array
-          items:
-            $ref: "#/components/schemas/CompletedEpisodeUploadPart"
-        processing:
-          $ref: "#/components/schemas/EpisodeProcessingSnapshot"
-      required:
-        - upload_session_id
-        - team_id
-        - show_id
-        - title
-        - file_name
-        - content_type
-        - byte_length
-        - source_sha256
-        - object_key
-        - part_size
-        - max_parallelism
-        - expires_at
-        - phase
-        - completed_parts
       additionalProperties: false
     PatchEpisodeUploadSession:
       type: object

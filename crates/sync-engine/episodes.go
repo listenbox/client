@@ -19,9 +19,11 @@ import (
 
 type EpisodeCreate struct {
 	Show, Title, File string
-	Description       *string
-	Transcript        *string
-	Publication       p.EpisodePublication
+	// replaces is the episode that gets File as its recording, "" for a new one.
+	replaces    string
+	Description *string
+	Transcript  *string
+	Publication p.EpisodePublication
 	// PublishedAt and GUID are the episode's at the podcast's previous host.
 	PublishedAt *int64
 	GUID        *string
@@ -69,6 +71,21 @@ func FileHash(path string) (int64, string, error) {
 	return info.Size(), hex.EncodeToString(hash.Sum(nil)), nil
 }
 
+// ReplaceRecording gives an episode another recording. Everything else about
+// the episode stays, whether it is published too.
+func (api *API) ReplaceRecording(
+	ctx context.Context,
+	episode, file string,
+	output, diagnostics io.Writer,
+) error {
+	return api.CreateEpisode(
+		ctx,
+		EpisodeCreate{replaces: episode, File: file, Publication: p.EpisodePublicationDraft},
+		output,
+		diagnostics,
+	)
+}
+
 func (api *API) CreateEpisode(
 	ctx context.Context,
 	args EpisodeCreate,
@@ -86,7 +103,7 @@ func (api *API) CreateEpisode(
 	if err != nil {
 		return err
 	}
-	key := sha256.Sum256([]byte(args.Show + "\x00" + hash))
+	key := sha256.Sum256([]byte(args.Show + args.replaces + "\x00" + hash))
 	resumePath := filepath.Join(api.Config.Directory, "episode-resume", fmt.Sprintf("%x.json", key))
 	fresh := episodeResume{
 		Version:        1,
@@ -103,9 +120,9 @@ func (api *API) CreateEpisode(
 	resumed := record.SessionID != ""
 	err = api.sendEpisodeSource(ctx, args, path, contentType, resumePath, &record, diagnostics)
 	if httpError, ok := errors.AsType[*HTTPError](err); resumed && ok && httpError.Status == http.StatusNotFound {
-		// The record resumes an upload whose episode was deleted since: the
-		// file has no episode now, so it goes up again as a new one.
-		fmt.Fprintln(diagnostics, "The earlier episode from this file is gone; uploading it again.")
+		// The record resumes an upload that is gone, or whose episode was
+		// deleted since, so the file goes up again.
+		fmt.Fprintln(diagnostics, "The earlier upload of this file is gone; uploading it again.")
 		if err := os.Remove(resumePath); err != nil {
 			return err
 		}
@@ -115,7 +132,20 @@ func (api *API) CreateEpisode(
 	if err != nil {
 		return err
 	}
-	return api.waitForEpisode(ctx, resumePath, record, output, diagnostics)
+	err = api.waitForEpisode(ctx, resumePath, record, args.replaces != "", output, diagnostics)
+	if args.replaces != "" {
+		return forgetReplacement(resumePath, err)
+	}
+	return err
+}
+
+// forgetReplacement drops the record of a settled replacement, so the episode
+// can get the same file again after another one replaced it.
+func forgetReplacement(resumePath string, err error) error {
+	if err != nil && !errors.Is(err, errEpisodeProcessing) {
+		return err
+	}
+	return errors.Join(err, os.Remove(resumePath))
 }
 
 // sendEpisodeSource uploads whatever the record has not sent yet and hands the
@@ -160,6 +190,40 @@ func savedEpisodeProgress(output io.Writer, record episodeResume) {
 	)
 }
 
+// admitEpisodeSource opens the upload of a new episode's file, or of another
+// recording for an existing one.
+func (api *API) admitEpisodeSource(
+	ctx context.Context,
+	args EpisodeCreate,
+	path string,
+	contentType p.EpisodeUploadContentType,
+	record *episodeResume,
+) (p.EpisodeUploadSession, error) {
+	admission := "/s/episode-upload-sessions"
+	var body any = p.CreateEpisodeUploadSession{
+		ShowSlug:     args.Show,
+		Title:        args.Title,
+		FileName:     filepath.Base(path),
+		ContentType:  contentType,
+		ByteLength:   record.FileByteLength,
+		SourceSha256: record.FileSHA256,
+		Description:  args.Description,
+		Transcript:   args.Transcript,
+	}
+	if args.replaces != "" {
+		admission = "/s/episodes/" + args.replaces + "/recording"
+		body = p.ReplaceEpisodeRecording{
+			FileName:     filepath.Base(path),
+			ContentType:  contentType,
+			ByteLength:   record.FileByteLength,
+			SourceSha256: record.FileSHA256,
+		}
+	}
+	var session p.EpisodeUploadSession
+	err := api.JSON(ctx, "POST", admission, body, &session)
+	return session, err
+}
+
 func (api *API) uploadEpisodeSource(
 	ctx context.Context,
 	args EpisodeCreate,
@@ -169,23 +233,8 @@ func (api *API) uploadEpisodeSource(
 	record *episodeResume,
 	diagnostics io.Writer,
 ) error {
-	var session p.EpisodeUploadSession
-	if err := api.JSON(
-		ctx,
-		"POST",
-		"/s/episode-upload-sessions",
-		p.CreateEpisodeUploadSession{
-			ShowSlug:     args.Show,
-			Title:        args.Title,
-			FileName:     filepath.Base(path),
-			ContentType:  contentType,
-			ByteLength:   record.FileByteLength,
-			SourceSha256: record.FileSHA256,
-			Description:  args.Description,
-			Transcript:   args.Transcript,
-		},
-		&session,
-	); err != nil {
+	session, err := api.admitEpisodeSource(ctx, args, path, contentType, record)
+	if err != nil {
 		return err
 	}
 	record.SessionID = session.UploadSessionId
@@ -304,10 +353,14 @@ func (api *API) signSourceParts(
 	return signed.Parts, nil
 }
 
+// errEpisodeProcessing is a recording Listenbox received and couldn't process.
+var errEpisodeProcessing = errors.New("episode processing failed")
+
 func (api *API) waitForEpisode(
 	ctx context.Context,
 	resumePath string,
 	record episodeResume,
+	replaced bool,
 	output, diagnostics io.Writer,
 ) error {
 	events, err := api.Events(ctx, "/s/episode-upload-sessions/"+record.SessionID+"/events")
@@ -326,10 +379,11 @@ func (api *API) waitForEpisode(
 				return err
 			}
 		case "episode.processing.safe_handoff":
-			return finishEpisodeHandoff(resumePath, record, event, output)
+			return finishEpisodeHandoff(resumePath, record, replaced, event, output)
 		case "episode.processing.failed":
 			return fmt.Errorf(
-				"episode processing failed (%s): %s",
+				"%w (%s): %s",
+				errEpisodeProcessing,
 				event["error_code"],
 				event["error_message"],
 			)
@@ -411,6 +465,7 @@ func episodeContentType(path string) (p.EpisodeUploadContentType, error) {
 func finishEpisodeHandoff(
 	resumePath string,
 	record episodeResume,
+	replaced bool,
 	event map[string]any,
 	output io.Writer,
 ) error {
@@ -421,6 +476,9 @@ func finishEpisodeHandoff(
 	verb := "Created draft episode"
 	if event["episode_status"] == string(p.EpisodeStatusPublished) {
 		verb = "Published episode"
+	}
+	if replaced {
+		verb = "Replaced the recording of"
 	}
 	fmt.Fprintf(
 		output,

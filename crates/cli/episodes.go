@@ -21,6 +21,7 @@ const (
 	episodeFlag        = "episode"
 	transcriptFlagName = "transcript"
 	transcriptFileFlag = "transcript-file"
+	fileFlag           = "file"
 	publishedAtFlag    = "published-at"
 	guidFlag           = "guid"
 	maxTranscriptBytes = 2_000_000
@@ -43,13 +44,13 @@ func (app *application) episodeCommands() *cobra.Command {
 		RunE: app.createEpisode,
 	}
 	for _, name := range []string{
-		showFlag, titleFlag, descriptionFlag, transcriptFlagName, transcriptFileFlag, "file",
+		showFlag, titleFlag, descriptionFlag, transcriptFlagName, transcriptFileFlag, fileFlag,
 	} {
 		create.Flags().String(name, "", name)
 	}
 	create.Flags().String("publication", "draft", "draft or publish")
 	addOriginFlags(create)
-	for _, name := range []string{showFlag, titleFlag, "file"} {
+	for _, name := range []string{showFlag, titleFlag, fileFlag} {
 		_ = create.MarkFlagRequired(name)
 	}
 	update := &cobra.Command{
@@ -58,7 +59,7 @@ func (app *application) episodeCommands() *cobra.Command {
 		RunE: app.updateEpisode,
 	}
 	for _, name := range []string{
-		episodeFlag, titleFlag, descriptionFlag, transcriptFlagName, transcriptFileFlag,
+		episodeFlag, titleFlag, descriptionFlag, transcriptFlagName, transcriptFileFlag, fileFlag,
 	} {
 		update.Flags().String(name, "", name)
 	}
@@ -135,7 +136,7 @@ func (app *application) createEpisode(c *cobra.Command, _ []string) error {
 			Title:       title,
 			Description: optionalFlag(c, descriptionFlag),
 			Transcript:  transcript,
-			File:        flagString(c, "file"),
+			File:        flagString(c, fileFlag),
 			Publication: publication,
 			PublishedAt: publishedAt,
 			GUID:        guid,
@@ -173,20 +174,26 @@ func (app *application) updateEpisode(c *cobra.Command, _ []string) error {
 		PublishedAt: publishedAt,
 		Guid:        guid,
 	}
-	if body == (p.UpdateEpisode{}) {
-		return errors.New("episodes update requires at least one metadata field")
+	file := flagString(c, fileFlag)
+	if body == (p.UpdateEpisode{}) && file == "" {
+		return errors.New("episodes update requires at least one metadata field or --file")
 	}
-	if err := app.api.JSON(
-		c.Context(),
-		"PUT",
-		"/s/episodes/"+url.PathEscape(episode),
-		body,
-		nil,
-	); err != nil {
-		return err
+	if body != (p.UpdateEpisode{}) {
+		if err := app.api.JSON(
+			c.Context(),
+			"PUT",
+			"/s/episodes/"+url.PathEscape(episode),
+			body,
+			nil,
+		); err != nil {
+			return err
+		}
+		fmt.Printf("Updated episode %q\n", episode)
 	}
-	fmt.Printf("Updated episode %q\n", episode)
-	return nil
+	if file == "" {
+		return nil
+	}
+	return app.api.ReplaceRecording(c.Context(), episode, file, os.Stdout, os.Stderr)
 }
 
 func (app *application) publishEpisode(c *cobra.Command, _ []string) error {
