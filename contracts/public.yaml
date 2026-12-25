@@ -1255,9 +1255,10 @@ paths:
         /episode-upload-sessions, with publication draft to leave the episode
         published or unpublished as it is. The episode keeps its ID, GUID,
         dates, title, description and transcript, and plays its old recording
-        until the new one is processed; the old file is then deleted. An episode
-        with video takes only another video. Requires episode:create and
-        episode:update.
+        until the new one is processed. The old file stays at its URL for 24
+        hours after that, for podcast apps that have not refreshed the feed, and
+        is then deleted. An episode with video takes only another video.
+        Requires episode:create and episode:update.
       operationId: replaceEpisodeRecording
       parameters:
         - name: episode_id
