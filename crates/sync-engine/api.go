@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -343,8 +344,14 @@ func (api *API) TeamID(ctx context.Context) (string, error) {
 	return identity.TeamId, err
 }
 
+// userAgent names this app to Listenbox's own API, such as "Listenbox/1.0.51 (windows)".
+func userAgent() string { return "Listenbox/" + BuildVersion() + " (" + runtime.GOOS + ")" }
+
 func (api *API) send(client *http.Client, request *http.Request) (*http.Response, error) {
 	started := time.Now()
+	if request.URL.Scheme+"://"+request.URL.Host == api.Config.APIOrigin {
+		request.Header.Set("User-Agent", userAgent())
+	}
 	//nolint:contextcheck // Transport dials without the request context; the owner keeps it.
 	owner := &dialOwner{afterDone: func(f func()) func() bool {
 		return context.AfterFunc(request.Context(), f)
