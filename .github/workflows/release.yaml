@@ -164,7 +164,14 @@ jobs:
           echo 'block return out quick proto udp from any to any port 443' | sudo pfctl -f -
           sudo pfctl -E
       - name: Build and verify MyGo release payload
-        run: moon exec --ignore-ci-checks '${{ matrix.build-target }}' 2>&1 | tee '.cache/desktop-${{ matrix.id }}.log'
+        # Not through tee: on Windows a Rust program such as moon can abort while it writes to a Git Bash pipe.
+        # https://github.com/rust-lang/rust/issues/98947
+        run: |
+          log='.cache/desktop-${{ matrix.id }}.log'
+          status=0
+          moon exec --ignore-ci-checks '${{ matrix.build-target }}' > "$log" 2>&1 || status=$?
+          cat "$log"
+          exit "$status"
       # Preserve the Inno AppId/mutex used by installed WinSparkle clients.
       - name: Install verified Inno Setup compiler
         if: runner.os == 'Windows'
