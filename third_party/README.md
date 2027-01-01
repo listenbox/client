@@ -42,12 +42,13 @@ On 2026-10-22 the fork was refreshed onto upstream main
 bootstrap, optional lockup titles, toggleable menu parsing, and lockup duration
 support now come from upstream. `ListView` uses upstream's typed menu parser.
 
-Five source files intentionally differ directly from that upstream snapshot:
+These source files intentionally differ directly from that upstream snapshot:
 
 | Files below `youtubejs/src/` | Contract |
 | --- | --- |
 | `parser/helpers.ts`, `parser/parser.ts` | Parsed arrays expose whether every input node survived; dropped nodes and unrecognized alerts cannot silently establish a complete scan. |
-| `parser/youtube/Playlist.ts` | Read member containers and their continuations in source order, retain unsupported nodes, and expose `is_complete`. Missing/ambiguous containers, dropped members, and unsupported token-only pagination fail closed. |
+| `parser/youtube/Playlist.ts` | Read member containers, a playlist of Shorts' grid among them, and their continuations in source order, retain unsupported nodes, and expose `is_complete`. Missing/ambiguous containers, dropped members, and unsupported token-only pagination fail closed. |
+| `core/Player.ts`, `core/Session.ts`, `core/mixins/MediaInfo.ts`, `utils/Cookies.ts`, `utils/HTTPClient.ts`, `utils/javascript/TvPlayerScript.ts` and the types and constants they use | Play signed in with a browser's cookies, as the `TV_DOWNGRADED` client too. The app keeps its own cookie jar and doesn't call these yet. |
 | `Innertube.ts`, `utils/HTTPClient.ts` | Load embedded-player configuration and forward its context, visitor identity, and encrypted host flags when the application requests `WEB_EMBEDDED`. |
 
 Listing completeness is a local application safety extension. The Go sync
