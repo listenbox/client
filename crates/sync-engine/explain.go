@@ -7,9 +7,17 @@ import (
 	"net/http"
 )
 
-// errSourceDownload marks a failed YouTube transfer, whose text keeps its HTTP
-// detail, so Explain can say which side failed.
-var errSourceDownload = errors.New("download source")
+// sourceError is YouTube's refusal to send part of a video.
+type sourceError struct {
+	status int
+	answer string
+}
+
+func sourceRefusal(response *http.Response) error {
+	return &sourceError{status: response.StatusCode, answer: responseError(response).Error()}
+}
+
+func (e *sourceError) Error() string { return "download source: " + e.answer }
 
 // storageError is storage's refusal of an upload. It is not an HTTPError: those
 // are the Listenbox API's answers, which can sign a person out or stop a sync.
@@ -20,10 +28,11 @@ type storageError struct {
 
 func (e *storageError) Error() string { return "upload source part: " + e.answer }
 
-// temporary is whether storage may take the same upload a moment later.
-func (e *storageError) temporary() bool {
-	return e.status >= http.StatusInternalServerError ||
-		e.status == http.StatusRequestTimeout || e.status == http.StatusTooManyRequests
+// temporary is whether YouTube or storage, having refused a transfer with status,
+// may take the same request a moment later.
+func temporary(status int) bool {
+	return status >= http.StatusInternalServerError ||
+		status == http.StatusRequestTimeout || status == http.StatusTooManyRequests
 }
 
 // Explain words a failure for the person who reads it: one sentence that says
@@ -32,6 +41,7 @@ func (e *storageError) temporary() bool {
 func Explain(err error) string {
 	var transfers *TransfersFailedError
 	var response *HTTPError
+	var source *sourceError
 	var storage *storageError
 	switch {
 	case err == nil:
@@ -49,7 +59,7 @@ func Explain(err error) string {
 		return fmt.Sprintf("%d episodes couldn't sync.", len(transfers.failures))
 	case errors.As(err, &response):
 		return explainResponse(response)
-	case errors.Is(err, errSourceDownload):
+	case errors.As(err, &source):
 		return "YouTube stopped sending this video. Sync again later."
 	case errors.As(err, &storage):
 		return "The upload didn't go through. Sync again to resume it."

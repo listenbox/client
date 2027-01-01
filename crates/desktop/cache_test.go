@@ -21,8 +21,8 @@ import (
 
 // fakeListenbox serves the library endpoints for shows, each with one episode
 // titled after the show. While blocked, or for a sync inventory, it holds the
-// request open until the client gives up. It cuts the connection of requests
-// whose path ends as unreachable says, and once stopped it answers a sync
+// request open until the client gives up. It cuts the connection partway through
+// its answer to requests whose path ends as unreachable says, and once stopped it answers a sync
 // inventory that the podcast's sync is over.
 type fakeListenbox struct {
 	config           s.Config
@@ -46,6 +46,9 @@ func (fake *fakeListenbox) cutOff(suffix string) {
 func (fake *fakeListenbox) interrupts(writer http.ResponseWriter, path string) bool {
 	if suffix := fake.unreachable.Load(); suffix != nil && strings.HasSuffix(path, *suffix) {
 		fake.cut.Add(1)
+		writer.Header().Set("Content-Length", "1024")
+		_, _ = writer.Write([]byte("["))
+		_ = http.NewResponseController(writer).Flush()
 		panic(http.ErrAbortHandler)
 	}
 	if !fake.stopped.Load() || !strings.HasSuffix(path, "/sync") {
@@ -198,6 +201,10 @@ func TestLibraryTellsOfALongOutageOnlyUntilItEnds(t *testing.T) {
 	t.Parallel()
 	recent := time.Now().Add(-5 * time.Minute)
 	listenbox := newFakeListenbox(t, []p.Show{syncedShow("podcast-a", &recent)})
+	var reports atomic.Int32
+	kaput := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reports.Add(1) }))
+	t.Cleanup(kaput.Close)
+	listenbox.config.KaputOrigin = kaput.URL
 	listenbox.cutOff("/s/shows")
 	h, clock, lost := outageDesktop(t, listenbox)
 	h.wait(func() bool { return h.w.loading })
@@ -215,6 +222,10 @@ func TestLibraryTellsOfALongOutageOnlyUntilItEnds(t *testing.T) {
 	h.wait(func() bool { return len(h.w.catalog.Shows) == 1 && !h.w.loading })
 	if h.w.errorText != "" || h.screen.HasText(offline) {
 		t.Fatalf("the outage is still told after Listenbox answered: %q", h.screen.Texts())
+	}
+	h.w.reporter.shutdown()
+	if reports.Load() != 0 {
+		t.Fatal("the person's lost connection was reported as the app's fault")
 	}
 }
 

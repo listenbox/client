@@ -554,6 +554,10 @@ work:
 				if settings.Mode == "server" && item.Error != unanswered {
 					t.Fatal(item.Error)
 				}
+				refused := "YouTube stopped sending this video. Sync again later."
+				if settings.Mode == "source" && item.Error != refused {
+					t.Fatal(item.Error)
+				}
 				stopped = true
 				cancel()
 			}
@@ -600,7 +604,7 @@ work:
 			saved[0].Phase != Complete() {
 			t.Fatal("published media started another transfer", report, items, saved)
 		}
-	case dnsFailureScenario, "player", "completion", "server", "api":
+	case dnsFailureScenario, "player", "completion", "server", "source", "api":
 		if result == nil || !stopped || items[0].Attempt != 1 || items[0].Phase != Queued() ||
 			saved[0].Phase != Queued() {
 			t.Fatal("Stop did not preserve the retry checkpoint", result, items, saved)

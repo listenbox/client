@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/url"
 	"path/filepath"
@@ -96,12 +95,11 @@ func (r *errorReporter) shutdown() {
 }
 
 // reportable says whether an error is the app's to report, and how. Cancellations, sign-in, plans, YouTube's limits
-// and a network the computer can't reach are the user's situation, not faults; transfers were reported as they
+// and a connection the computer lost are the user's situation, not faults; transfers were reported as they
 // failed. Listenbox's own answers are told by their status alone, since their text may quote the user's podcasts.
 func reportable(err error) (kaput.Details, bool) {
 	var (
 		failures *s.TransfersFailedError
-		network  net.Error
 		answer   *s.HTTPError
 	)
 	switch {
@@ -113,7 +111,7 @@ func reportable(err error) (kaput.Details, bool) {
 		errors.Is(err, s.ErrRateLimited),
 		errors.Is(err, s.ErrSyncStopped),
 		errors.As(err, &failures),
-		errors.As(err, &network):
+		s.ConnectionLost(err):
 		return kaput.Details{}, false
 	case errors.As(err, &answer):
 		switch answer.Status {

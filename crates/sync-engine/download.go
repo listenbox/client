@@ -36,7 +36,10 @@ func retryable(err error) bool {
 		return failure.Status >= 500 && failure.Status < 600
 	}
 	if failure, ok := errors.AsType[*storageError](err); ok {
-		return failure.temporary()
+		return temporary(failure.status)
+	}
+	if failure, ok := errors.AsType[*sourceError](err); ok {
+		return temporary(failure.status)
 	}
 	if _, ok := errors.AsType[net.Error](err); ok {
 		return true
@@ -134,7 +137,7 @@ func (api *API) probeMediaStream(ctx context.Context, source MediaStream) (media
 		return mediaProbe{}, ErrMediaUnavailable
 	}
 	if response.StatusCode != http.StatusPartialContent {
-		return mediaProbe{}, fmt.Errorf("%w: %s", errSourceDownload, responseError(response).Error())
+		return mediaProbe{}, sourceRefusal(response)
 	}
 	response.Body.Close()
 	if head, ok := liveHead(response); ok {
@@ -195,7 +198,7 @@ func (d *rangeDownload) downloadRange(ctx context.Context, start int64) error {
 		return ErrMediaUnavailable
 	}
 	if response.StatusCode != http.StatusPartialContent {
-		return fmt.Errorf("%w: %s", errSourceDownload, responseError(response).Error())
+		return sourceRefusal(response)
 	}
 	if response.Header.Get(
 		"Content-Range",
