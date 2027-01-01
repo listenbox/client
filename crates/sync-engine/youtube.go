@@ -118,9 +118,9 @@ func ChannelImportScope(source string) ChannelScope {
 	return ChannelUploads
 }
 
-// errShortsOnly refuses a channel's Shorts tab. YouTube's playlist of a
-// channel's Shorts lists only the newest hundred, so syncing it would read
-// older Shorts as removed.
+// errShortsOnly refuses a channel's Shorts tab, as the API does. YouTube's
+// playlist of a channel's Shorts lists only the newest hundred, so the older
+// ones would never come.
 //
 //nolint:staticcheck // End-user guidance.
 var errShortsOnly = errors.New(

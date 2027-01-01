@@ -21,6 +21,9 @@ const (
 	// unknownEpisodeSeconds stands in for the length of an episode YouTube
 	// has not told yet.
 	unknownEpisodeSeconds = 30 * 60
+	// unknownShortSeconds does for a Short, which lasts three minutes at most
+	// and mostly under one.
+	unknownShortSeconds = 60
 )
 
 // Outlook is how far a show's sync has come and how much longer it takes.
@@ -49,6 +52,9 @@ func (p pace) needed(left, usual float64) float64 {
 // seconds is the episode's length, which weighs it in its show's sync.
 func (d Download) seconds() float64 {
 	if d.DurationSeconds == nil || *d.DurationSeconds <= 0 {
+		if d.short {
+			return unknownShortSeconds
+		}
 		return unknownEpisodeSeconds
 	}
 	return float64(*d.DurationSeconds)

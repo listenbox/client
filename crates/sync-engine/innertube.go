@@ -26,6 +26,8 @@ type Video struct {
 	Title           string  `json:"title"`
 	SourceTitle     *string `json:"source_title,omitempty"`
 	DurationSeconds *int64  `json:"duration_seconds,omitempty"`
+	// Short is a video YouTube lists as a Short, without its length.
+	Short bool `json:"short,omitempty"`
 }
 
 const (
@@ -194,9 +196,6 @@ func (yt *YouTube) CompletePlaylist(
 		}
 		if err := validPlaylist(page); err != nil {
 			return snapshot, err
-		}
-		if len(page.Alerts) > 0 {
-			snapshot.CanRemove = false
 		}
 		if snapshot.Title == "" {
 			snapshot.Title = page.Title
@@ -803,6 +802,7 @@ func playlistVideo(item youtubei.PlaylistItem) (Video, int64, error) {
 			return Video{}, 0, incompletePlaylistItem()
 		}
 		video.SourceTitle = item.SourceTitle
+		video.Short = item.ContentType == "SHORT"
 		seconds = lockupSeconds(item, seconds)
 	default:
 		//nolint:staticcheck // Preserve existing end-user guidance.
@@ -825,6 +825,10 @@ func appendPlaylistPage(
 	seen map[string]bool,
 	unknown int,
 ) (int, error) {
+	// A Short that YouTube leaves out of a grid may still be in the playlist.
+	if len(page.Alerts) > 0 || page.IsShortsGrid {
+		snapshot.CanRemove = false
+	}
 	for _, item := range page.Items {
 		video, seconds, err := playlistVideo(item)
 		if err != nil {

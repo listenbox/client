@@ -1,6 +1,7 @@
 package syncengine
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -54,4 +55,19 @@ func TestTimeLeftIsToldFromTheStartAndFollowsTheSpeed(t *testing.T) {
 	work(PrepareStage(), 0.5, 1, 5*time.Minute)
 	work(UploadStage(), 0, 0.5, 2*time.Minute)
 	between("half uploaded", time.Minute, 4*time.Minute)
+}
+
+// YouTube tells no length for a playlist's Shorts. A hundred of them are about
+// two hours of video, not the two days that as many videos could be.
+func TestShortsOfUnknownLengthAreCountedAsShort(t *testing.T) {
+	t.Parallel()
+	manager := newDownloadManager(clockwork.NewFakeClock())
+	shorts := make([]Video, 100)
+	for i := range shorts {
+		shorts[i] = Video{ID: fmt.Sprintf("short-%d", i), Short: true}
+	}
+	manager.enqueue("show", "Show", shorts, nil, false, true)
+	if left := manager.Outlooks()["show"].Left; left < time.Minute || left > 2*time.Hour {
+		t.Fatalf("%s left for a hundred Shorts", left)
+	}
 }

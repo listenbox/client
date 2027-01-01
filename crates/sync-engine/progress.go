@@ -131,7 +131,9 @@ type Download struct {
 	Earlier bool
 	rate    trafficRate
 	// audio is an audio podcast's episode, which takes no video encoding.
-	audio  bool
+	audio bool
+	// short is a YouTube Short, whose length its playlist does not tell.
+	short  bool
 	stream streamSpan
 	// segments counts a post-live stream's segments, whose bytes are unknown
 	// until they arrive, and segmentsDone those that have.
@@ -378,6 +380,7 @@ func (m *DownloadManager) enqueue(
 				Shares:          shares,
 				Earlier:         phase == Complete() && finished,
 				audio:           audio,
+				short:           video.Short,
 				rate:            trafficRate{since: now, lastProgress: now},
 			}
 		})

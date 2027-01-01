@@ -7,7 +7,8 @@ package syncengine
 // playlist holds, and lists the rest only when that page is not the one the
 // last complete listing began with, or that listing is a day old. Otherwise
 // it goes by that listing and removes nothing: an episode whose video left
-// leaves with the next complete listing.
+// leaves with the next complete listing. A playlist of Shorts alone never
+// removes any: YouTube lists only about a hundred of its Shorts.
 
 import (
 	"context"

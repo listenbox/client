@@ -22,6 +22,9 @@ type Thumbnail struct {
 	Width  float64 `json:"width"`
 	Height float64 `json:"height"`
 }
+
+// PlaylistItem is a playlist's entry. A Short in a grid, which YouTube has a
+// lockup of its own for, is a LockupView of a SHORT, as in any other playlist.
 type PlaylistItem struct {
 	Type            string   `json:"type"`
 	ID              string   `json:"id"`
@@ -72,6 +75,9 @@ type Playlist struct {
 	TotalItems      string `json:"total_items"`
 	HasContinuation bool   `json:"has_continuation"`
 	IsComplete      bool   `json:"is_complete"`
+	// IsShortsGrid is how YouTube shows a playlist of Shorts alone: about a
+	// hundred of them, and no more pages, however many it holds.
+	IsShortsGrid bool `json:"is_shorts_grid"`
 }
 type BasicInfo struct {
 	ID               string      `json:"id"`
@@ -256,11 +262,12 @@ const __playability=status=>{if(!status)return null;const screen=status.error_sc
 const __playlist=page=>({
   handle:__retain(page),title:page.info?.title??'',thumbnails:page.info?.thumbnails??[],
   author:page.info?.author?{id:page.info.author.id??'',name:page.info.author.name??''}:null,
-  has_continuation:page.has_continuation,is_complete:page.is_complete,total_items:page.info?.total_items??'',
+  has_continuation:page.has_continuation,is_complete:page.is_complete,is_shorts_grid:!!page.memo?.get('RichGrid')?.length,total_items:page.info?.total_items??'',
   alerts:Array.from(page.page?.alerts??[],a=>({type:a.type,alert_type:a.alert_type})),
   items:Array.from(page.items,n=>{
     if(n.type==='PlaylistVideo')return {type:n.type,id:n.id,title:n.title.toString(),source_title:__text(n.title),is_playable:n.is_playable,duration_seconds:n.duration?.seconds??0,upcoming_ms:n.upcoming?.getTime()};
     if(n.type==='LockupView')return {type:n.type,id:n.content_id,title:n.metadata?.title?.toString()??'',source_title:__text(n.metadata?.title),content_type:n.content_type,duration_badges:Array.from(n.content_image?.overlays??[]).flatMap(o=>Array.from(o.badges??[],b=>b.text).filter(Boolean))};
+    if(n.type==='ShortsLockupView')return {type:'LockupView',content_type:'SHORT',id:n.on_tap_endpoint?.payload?.videoId??'',title:n.overlay_metadata?.primary_text?.toString()??'',source_title:__text(n.overlay_metadata?.primary_text)};
     return {type:n.type};
   })
 });
