@@ -25,12 +25,15 @@ import (
 
 const (
 	// Segments shorter than 8.5 seconds keep EXT-X-TARGETDURATION at eight or
-	// less. Apple recommends six, and Apple Podcasts takes four to ten. YouTube
-	// leaves an occasional keyframe up to seven seconds after the last, and its
-	// final one up to eight before the end: at six, one such gap in an hour
-	// costs a whole encode of the top rung, most of the CPU time and twice the
-	// upload, for a worse picture.
-	copiedSegmentLimit = 8.5
+	// less, near the six Apple recommends. YouTube leaves an occasional keyframe
+	// up to seven seconds after the last.
+	copiedSegmentAim = 8.5
+	// Apple Podcasts takes a target of up to ten, so no segment may reach 10.5.
+	// Only a picture no length cuts under copiedSegmentAim comes near: YouTube's
+	// last keyframe can be nine seconds before the end, and encoding a two-hour
+	// picture for its last segment takes an hour, for a worse picture and twice
+	// the upload.
+	copiedSegmentLimit = 10.5
 	// Apple's HLS authoring rules cap H.264 at High Profile, Level 4.2.
 	copiedMaximumLevel = 42
 	// The shortest segment length a copy may be cut at, in tenths of a second.
@@ -92,9 +95,8 @@ func planVideoCopies(directory string, maxHeight int) (videoCopy, error) {
 }
 
 // planVideoCopy reads the source picture's packets, without decoding them, and
-// picks the longest segment length whose cuts at its own keyframes keep every
-// segment under copiedSegmentLimit. A picture Apple would not take as it is, one
-// taller than maxHeight, or one no length cuts short enough, is encoded.
+// picks the segment length to cut it at. A picture Apple would not take as it
+// is, one taller than maxHeight, or one no length cuts short enough, is encoded.
 func planVideoCopy(path string, maxHeight int) (videoCopy, error) {
 	input, err := openMedia(path)
 	if err != nil {
@@ -191,23 +193,32 @@ func (scan *keyframeScan) packet(packet *a.Packet) {
 	}
 }
 
+// plan picks the longest segment length whose cuts at the source's keyframes
+// keep every segment under copiedSegmentAim, or else the one whose longest
+// segment is the shortest, if that is under copiedSegmentLimit.
 func (scan *keyframeScan) plan() videoCopy {
 	if !scan.copyable || scan.end <= 0 {
 		return videoCopy{}
 	}
-	limit := int64(copiedSegmentLimit * mediaTimeBase)
+	picked, longest := 0, int64(copiedSegmentLimit*mediaTimeBase)
 	shortest, step := copiedShortestSegmentTenths, copiedSegmentStepTenths
 	for tenths := segmentSeconds * tenthsPerSecond; tenths >= shortest; tenths -= step {
 		segment := int64(tenths) * mediaTimeBase / tenthsPerSecond
-		if longestCopiedSegment(scan.cuts, scan.end, segment) < limit {
-			return videoCopy{
-				segment:   float64(tenths) / tenthsPerSecond,
-				keyframes: scan.keyframes,
-				bitrate:   scan.bytes * bitsPerByte * mediaTimeBase / scan.end,
-			}
+		if cut := longestCopiedSegment(scan.cuts, scan.end, segment); cut < longest {
+			picked, longest = tenths, cut
+		}
+		if longest < int64(copiedSegmentAim*mediaTimeBase) {
+			break
 		}
 	}
-	return videoCopy{}
+	if picked == 0 {
+		return videoCopy{}
+	}
+	return videoCopy{
+		segment:   float64(picked) / tenthsPerSecond,
+		keyframes: scan.keyframes,
+		bitrate:   scan.bytes * bitsPerByte * mediaTimeBase / scan.end,
+	}
 }
 
 // longestCopiedSegment replays FFmpeg's HLS muxer on keyframes: its nth cut

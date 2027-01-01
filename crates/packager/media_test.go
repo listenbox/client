@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -140,21 +141,33 @@ func TestOpusIsDecodedResampledAndEncodedToAac(t *testing.T) {
 
 func prepareVideoFixture(t *testing.T, separate, long bool) string {
 	t.Helper()
+	video, audio, least := "avc-aac.mp4", "", int64(2)
+	if long {
+		video, least = "avc-aac-long-gop.mp4", 8
+	}
+	switch {
+	case separate && long:
+		audio = "opus-long.webm"
+	case separate:
+		audio = "opus.webm"
+	}
+	return prepareFixture(t, video, audio, least)
+}
+
+// prepareFixture packages a fixture that lasts at least that many seconds and
+// at most one more. audio is empty when the video has its own.
+func prepareFixture(t *testing.T, video, audio string, least int64) string {
+	t.Helper()
+	separate := audio != ""
 	directory := filepath.Join(t.TempDir(), "native media ü")
 	requireNoError(t, os.Mkdir(directory, 0o700))
-	name := "avc-aac.mp4"
-	audio := "opus.webm"
-	if long {
-		name = "avc-aac-long-gop.mp4"
-		audio = "opus-long.webm"
-	}
 	copyFile := func(from, to string) {
 		raw, err := os.ReadFile(mediaFixture(from))
 		requireNoError(t, err)
 		// #nosec G703 -- The test owns the configured temporary profile and artifact paths.
 		requireNoError(t, os.WriteFile(filepath.Join(directory, to), raw, 0o600))
 	}
-	copyFile(name, SourceVideoName)
+	copyFile(video, SourceVideoName)
 	if separate {
 		copyFile(audio, SourceAudioName)
 	}
@@ -171,7 +184,7 @@ func prepareVideoFixture(t *testing.T, separate, long bool) string {
 	if encoded < 0.9 {
 		t.Errorf("encoding was last reported at %f", encoded)
 	}
-	if (!long && (seconds < 2 || seconds > 3)) || (long && (seconds < 8 || seconds > 9)) {
+	if seconds < least || seconds > least+1 {
 		t.Fatalf("duration=%d", seconds)
 	}
 	return directory
@@ -339,15 +352,24 @@ func TestInterruptedPreparationStartsOver(t *testing.T) {
 	requireNoError(t, prepareAgain(t.Context(), nil))
 }
 
-//nolint:cyclop,funlen // Verify every segment and finding returned by the independent platform validator.
 func validateLongGOP(t *testing.T, separate bool) {
+	t.Helper()
+	requireAppleTools(t)
+	validateAppleHls(t, prepareVideoFixture(t, separate, true))
+}
+
+func requireAppleTools(t *testing.T) {
 	t.Helper()
 	if _, err := exec.LookPath("mediastreamvalidator"); err != nil {
 		t.Skip("requires the Apple HLS tools used by CI")
 	}
+}
+
+//nolint:cyclop,funlen // Verify every segment and finding returned by the independent platform validator.
+func validateAppleHls(t *testing.T, directory string) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 9*time.Second)
 	defer cancel()
-	directory := prepareVideoFixture(t, separate, true)
 	reportPath := filepath.Join(directory, "validation.json")
 	command := exec.CommandContext(
 		ctx,
@@ -431,6 +453,21 @@ func TestAppleHlsSeparateOpusLongGopIsPlayable(
 ) {
 	t.Parallel()
 	validateLongGOP(t, true)
+}
+
+// YouTube's last keyframe may come nine seconds before the end. Apple Podcasts
+// takes such a segment, so the picture stays YouTube's own: encoding two hours
+// over again for its last seconds takes an hour.
+func TestPictureWithALongLastSegmentIsCopied(t *testing.T) {
+	t.Parallel()
+	directory := prepareFixture(t, "avc-aac-long-tail.mp4", "", 13)
+	cut, err := playlistDurations(filepath.Join(directory, "hls/video/index.m3u8"))
+	requireNoError(t, err)
+	if len(cut) != 2 || math.Abs(cut[0]-5) > 0.05 || math.Abs(cut[1]-8.92) > 0.05 {
+		t.Fatalf("the picture is not cut at its own keyframes: %v", cut)
+	}
+	requireAppleTools(t)
+	validateAppleHls(t, directory)
 }
 
 //nolint:ireturn // Preserve the concrete type selected by the validator field contract.

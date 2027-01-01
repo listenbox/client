@@ -25,13 +25,16 @@ type mediaOutput struct {
 }
 
 const (
-	audioSampleRate       = 48000
-	defaultAudioBitrate   = 128000
-	mediaTimeBase         = 1000000
-	peakRateNumerator     = 12
-	peakRateDenominator   = 10
-	bufferSeconds         = 2 // rate-control window, in seconds of ladder bitrate
-	videoThreadCount      = 2
+	audioSampleRate     = 48000
+	defaultAudioBitrate = 128000
+	mediaTimeBase       = 1000000
+	peakRateNumerator   = 12
+	peakRateDenominator = 10
+	bufferSeconds       = 2 // rate-control window, in seconds of ladder bitrate
+	videoThreadCount    = 2
+	// A seek preview alone is all the decoding a copied picture needs, and the
+	// whole wait: two hours of it take four fifths as long as on two threads.
+	previewThreadCount    = 4
 	segmentSeconds        = 6
 	frameBoundaryEpsilon  = 1e-7
 	maximumVideoFrameRate = 60
@@ -1245,6 +1248,9 @@ func newVideoDecoder(source *a.Stream, engine *mediaEngine, previewOnly bool) (*
 		return nil, err
 	}
 	decoder.SetThreadCount(videoThreadCount)
+	if previewOnly {
+		decoder.SetThreadCount(previewThreadCount)
+	}
 	if engine != nil {
 		engine.decode(decoder)
 	}
