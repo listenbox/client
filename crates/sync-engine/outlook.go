@@ -2,21 +2,22 @@ package syncengine
 
 import (
 	"math"
-	"slices"
 	"time"
 )
 
 // An import downloads, prepares and uploads many episodes at once, each stage
 // at its own speed, and preparing alone sets most video imports' pace. How far
 // a sync has come weighs every episode by its length and every stage by the
-// time it usually takes. The time left comes from the speeds this sync
-// measured: the slowest stage decides it.
+// time it usually takes. The time left is a guess from the first moment, at
+// the speeds the stages usually have, and follows the speeds this sync measures
+// as they come in: the slowest stage decides it.
 
 const (
 	// paceHalfLife is how fast a stage's older speed stops counting.
 	paceHalfLife = 3 * time.Minute
-	// paceMinimum is how long a stage runs before its speed is worth telling.
-	paceMinimum = 15 * time.Second
+	// paceUsual is how long a stage runs before its own speed counts for more
+	// than the usual one.
+	paceUsual = 5 * time.Second
 	// unknownEpisodeSeconds stands in for the length of an episode YouTube
 	// has not told yet.
 	unknownEpisodeSeconds = 30 * 60
@@ -26,22 +27,24 @@ const (
 type Outlook struct {
 	// Done is the share of the sync's work that is done, from 0 to 1.
 	Done float64
-	// Left is how long the rest takes at the sync's own speed, 0 until the
-	// stage that usually takes the longest has been timed: a big video import
-	// downloads for minutes before its first encode, and its downloads alone
-	// would promise a fraction of the hours it takes.
+	// Left is about how long the rest takes. It moves with the sync's speed.
 	Left time.Duration
-	// AtLeast is set while a stage that still has work to do has not run long
-	// enough to time, so Left leaves it out.
-	AtLeast bool
 	// Receiving and Sending are the bytes per second the show's episodes are
 	// downloading from YouTube and uploading to Listenbox.
 	Receiving, Sending int64
 }
 
 // pace is how fast a show's episodes go through a stage: the seconds of media
-// it finished, and the seconds it had any of them. Both fade together.
+// it finished, and the seconds it worked on any of them. Both fade together.
 type pace struct{ work, busy float64 }
+
+// needed is how many seconds a stage takes for left seconds of media, which
+// usually take it usual. It counts as having run at that speed for paceUsual
+// before this sync, so a stage nothing has timed yet has a speed too.
+func (p pace) needed(left, usual float64) float64 {
+	before := paceUsual.Seconds()
+	return left * (p.busy + before) / (p.work + before*left/usual)
+}
 
 // seconds is the episode's length, which weighs it in its show's sync.
 func (d Download) seconds() float64 {
@@ -68,14 +71,26 @@ func (d Download) unfinished() bool {
 	return d.Phase.Active() || d.Phase == Queued() && d.Reason == ""
 }
 
-// stage is where the episode is, or false when no stage has it.
+// usually is how long an episode's import takes for each second of its media,
+// all stages together: a video is often encoded, an audio episode only copied.
+//
+//nolint:mnd // Measured on real imports.
+func (d Download) usually() float64 {
+	if d.audio {
+		return 0.02
+	}
+	return 0.33
+}
+
+// stage is the one working on the episode, or false when none is. An episode
+// waiting for its turn, maybe behind another show's, says nothing of its speed.
 func (d Download) stage() (Stage, bool) {
 	switch d.Phase {
 	case Resolving(), Downloading():
 		return DownloadStage(), true
-	case WaitingToPrepare(), Preparing():
+	case Preparing():
 		return PrepareStage(), true
-	case WaitingToUpload(), Uploading(), Publishing():
+	case Uploading(), Publishing():
 		return UploadStage(), true
 	default:
 		return Stage{}, false
@@ -166,7 +181,7 @@ func (m *DownloadManager) Outlooks() map[string]Outlook {
 type outlookSum struct {
 	total, done float64
 	left        [stageCount]float64
-	// usual is left in the time each stage usually takes.
+	// usual is the seconds each stage usually takes for left.
 	usual              [stageCount]float64
 	unfinished         int
 	receiving, sending int64
@@ -185,7 +200,7 @@ func (sum *outlookSum) add(item Download, now time.Time) {
 		share := *item.Shares.of(stage)
 		sum.done += seconds * share * *weights.of(stage)
 		sum.left[stage.index] += seconds * (1 - share)
-		sum.usual[stage.index] += seconds * (1 - share) * *weights.of(stage)
+		sum.usual[stage.index] += seconds * (1 - share) * *weights.of(stage) * item.usually()
 	}
 	switch item.Phase {
 	case Downloading():
@@ -197,20 +212,15 @@ func (sum *outlookSum) add(item Download, now time.Time) {
 
 func (sum *outlookSum) outlook(paces *[stageCount]pace) Outlook {
 	outlook := Outlook{Done: sum.done / sum.total, Receiving: sum.receiving, Sending: sum.sending}
+	if paces == nil {
+		paces = new([stageCount]pace)
+	}
 	slowest, all := 0.0, 0.0
-	longest := slices.Max(sum.usual[:])
 	for index, left := range sum.left {
 		if left <= 0 {
 			continue
 		}
-		if paces == nil || paces[index].busy < paceMinimum.Seconds() || paces[index].work <= 0 {
-			if sum.usual[index] == longest {
-				return outlook
-			}
-			outlook.AtLeast = true
-			continue
-		}
-		needed := left * paces[index].busy / paces[index].work
+		needed := paces[index].needed(left, sum.usual[index])
 		slowest = max(slowest, needed)
 		all += needed
 	}

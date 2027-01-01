@@ -637,32 +637,25 @@ func percent(share float64) string {
 
 // timeLeft is how much longer a sync takes, no finer than an estimate is
 // worth.
-func timeLeft(outlook s.Outlook) string {
-	if outlook.Left <= 0 {
-		return "estimating time left"
-	}
-	about := "about "
-	if outlook.AtLeast {
-		about = "at least "
-	}
+func timeLeft(left time.Duration) string {
 	const (
 		fewMinutes = 10
 		coarse     = 5
 		half       = 30 * time.Minute
 	)
-	minutes := int(math.Ceil(outlook.Left.Minutes()))
-	halves := outlook.Left.Round(half).Hours()
+	minutes := int(math.Ceil(left.Minutes()))
+	halves := left.Round(half).Hours()
 	switch {
 	case minutes <= 1:
-		return about + "a minute left"
+		return "about a minute left"
 	case minutes <= fewMinutes:
-		return fmt.Sprintf("%s%d minutes left", about, minutes)
-	case outlook.Left <= time.Hour-coarse*time.Minute:
-		return fmt.Sprintf("%s%d minutes left", about, (minutes+coarse-1)/coarse*coarse)
+		return fmt.Sprintf("about %d minutes left", minutes)
+	case left <= time.Hour-coarse*time.Minute:
+		return fmt.Sprintf("about %d minutes left", (minutes+coarse-1)/coarse*coarse)
 	case halves <= 1:
-		return about + "an hour left"
+		return "about an hour left"
 	}
-	return about + strconv.FormatFloat(halves, 'f', -1, 64) + " hours left"
+	return "about " + strconv.FormatFloat(halves, 'f', -1, 64) + " hours left"
 }
 
 // movingNow is what a sync is doing at this moment, stage by stage, so a long
@@ -760,7 +753,7 @@ func (w *Workspace) syncingStatus(c *ui.Context, show p.Show, counts syncCounts)
 		outlook := w.outlooks[show.Id]
 		detail = importedSoFar(counts, outlook)
 		if counts.unfinished > 0 {
-			detail += " · " + timeLeft(outlook)
+			detail += " · " + timeLeft(outlook.Left)
 		}
 	}
 	syncSentence(c, "Syncing with YouTube", detail)

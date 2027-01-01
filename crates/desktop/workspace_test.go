@@ -487,7 +487,7 @@ func importingDesktop(t *testing.T) *desktopHarness {
 		h.w.items = append(h.w.items, item)
 	}
 	h.w.outlooks = map[string]s.Outlook{show.Id: {
-		Done: 0.047, Left: 200 * time.Minute, AtLeast: true, Receiving: 13_100_000, Sending: 4_200_000,
+		Done: 0.047, Left: 200 * time.Minute, Receiving: 13_100_000, Sending: 4_200_000,
 	}}
 	h.w.jobs[show.Id] = func() {}
 	return h
@@ -496,20 +496,13 @@ func importingDesktop(t *testing.T) *desktopHarness {
 func TestLongImportShowsEveryStageBeforeItsFirstEpisodeLands(t *testing.T) {
 	t.Parallel()
 	h := importingDesktop(t)
-	known := h.w.outlooks[firstPodcast]
-	h.w.outlooks[firstPodcast] = s.Outlook{Done: 0.004}
-	h.screen.Frame()
-	if !h.screen.HasText("0 of 57 imported · 0.4% · estimating time left") {
-		t.Fatalf("a sync nothing has timed yet promises a time: %q", h.screen.Texts())
-	}
-	h.w.outlooks[firstPodcast] = known
 	h.screen.Frame()
 	h.capture("importing-start")
 	texts := h.screen.Texts()
 	order := -1
 	for _, text := range []string{
 		"Syncing · 4.7%",
-		"0 of 57 imported · 4.7% · at least 3.5 hours left",
+		"0 of 57 imported · 4.7% · about 3.5 hours left",
 		"3 downloading at 13 MB/s · 2 preparing · 1 uploading at 4.2 MB/s · 1 waiting",
 		"In progress · 7",
 		"Waiting to prepare",
@@ -601,7 +594,7 @@ func TestRenamedPodcastKeepsItsRunningSync(t *testing.T) {
 	renamed.Shows[0].Slug = "night-shift-radio"
 	h.w.applyCatalog(renamed)
 	h.screen.Frame()
-	if !h.screen.HasText("0 of 57 imported · 4.7% · at least 3.5 hours left") || !h.screen.HasText("Pause") ||
+	if !h.screen.HasText("0 of 57 imported · 4.7% · about 3.5 hours left") || !h.screen.HasText("Pause") ||
 		h.screen.HasText("Sync now") {
 		t.Fatalf("a rename lost the running sync: %q", h.screen.Texts()[:60])
 	}
