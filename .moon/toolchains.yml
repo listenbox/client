@@ -1,5 +1,5 @@
 go:
-  # Moon 2.5 looks for its plugins at ghcr.io/moonrepo, which became ghcr.io/titon.
-  plugin: registry://ghcr.io/titon/go_toolchain:1.5.1
+  # Moon 2.6 still looks for its plugins at ghcr.io/moonrepo, which became ghcr.io/titon.
+  plugin: registry://ghcr.io/titon/go_toolchain:1.5.3
   version: '1.27.4'
   inferRelationships: false
